@@ -18,6 +18,7 @@
     <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></symbol>
     <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m5 7 5 5-5 5m8 0h6"/></symbol>
     <symbol id="i-wire" viewBox="0 0 24 24"><circle cx="5" cy="5" r="2"/><circle cx="19" cy="19" r="2"/><path d="M7 5h7a5 5 0 0 1 0 10h-4a4 4 0 0 0 0 8M19 17v-3"/></symbol>
+    <symbol id="i-ethernet" viewBox="0 0 24 24"><path d="M4 5h16v12h-5v3H9v-3H4Zm4 3v4m4-4v4m4-4v4"/></symbol>
     <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6C8 3 4 4 3 5v14c3-2 6-1 9 1 3-2 6-3 9-1V5c-1-1-5-2-9 1zm0 0v14"/></symbol>
     <symbol id="i-settings" viewBox="0 0 24 24"><path d="M5 3v18m7-18v18m7-18v18M2 8h6m1 8h6m1-7h6"/></symbol>
     <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 17v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></symbol>
@@ -34,7 +35,7 @@
   </defs></svg>
 
   <header class="topbar">
-    <a class="brand" href="#workbench" aria-label="CIMC Studio 首页"><span class="brand-mark"><svg><use href="#i-chip"/></svg></span><span>CIMC <strong>Studio</strong></span><span class="version">Preview 0.9.0</span></a>
+    <a class="brand" href="#workbench" aria-label="CIMC Studio 首页"><span class="brand-mark"><svg><use href="#i-chip"/></svg></span><span>CIMC <strong>Studio</strong></span><span class="version">Preview 0.10.0</span></a>
     <div class="topbar-right"><span class="local-badge"><span></span>本地 · 纯仿真</span><button class="text-button" id="exit-app-button" hidden title="停止仿真并退出本次应用会话"><svg><use href="#i-close"/></svg>退出应用</button><button class="text-button" id="help-button"><svg><use href="#i-book"/></svg>使用指南</button><button class="avatar" id="about-button" aria-label="关于 CIMC Studio">C</button></div>
   </header>
 
@@ -118,6 +119,16 @@
           <input type="file" id="sd-card-file" accept=".img" hidden>
         </article>
 
+        <article class="card flash-card ethernet-card" id="ethernet-card" aria-labelledby="ethernet-heading" hidden>
+          <div class="mini-heading"><h2 id="ethernet-heading">网口</h2><span class="format-badge">LAN8720A · RMII</span></div>
+          <div class="flash-state"><strong id="ethernet-link-status" role="status">等待固件初始化</strong><code id="ethernet-peer-ip">—</code></div>
+          <div class="flash-stats"><span>板端接收 <b id="ethernet-rx">0</b> 帧</span><span>板端发送 <b id="ethernet-tx">0</b> 帧</span></div>
+          <div class="ethernet-card-actions">
+            <label class="toggle-label"><input type="checkbox" id="ethernet-cable" disabled><span>虚拟网线</span></label>
+            <button class="text-button" type="button" id="ethernet-open" aria-controls="panel-ethernet">打开网口测试<svg aria-hidden="true"><use href="#i-arrow"/></svg></button>
+          </div>
+        </article>
+
         <article class="card v2-card" id="v2-devices" hidden aria-label="V2 模拟信号">
           <div class="mini-heading"><h2>外接模拟输入</h2><span class="format-badge">ADC</span></div>
           <label for="adc1-slider">ADC_IN1 输入 <output id="adc1-voltage">1.650 V</output></label>
@@ -130,7 +141,7 @@
     </section>
 
     <section class="card console-card" id="console-card">
-      <div class="console-header"><div class="panel-tabs" role="tablist" aria-label="工作台面板"><button role="tab" aria-selected="true" class="panel-tab active" data-panel="serial"><svg><use href="#i-terminal"/></svg>串口终端</button><button role="tab" aria-selected="false" class="panel-tab" data-panel="wires"><svg><use href="#i-wire"/></svg>我的接线<span class="count" id="wire-count">0</span></button><button role="tab" aria-selected="false" class="panel-tab" data-panel="timers"><svg><use href="#i-chip"/></svg>定时器</button><button role="tab" aria-selected="false" class="panel-tab" data-panel="diagnostics"><svg><use href="#i-info"/></svg>诊断<span class="count" id="diagnostic-count">0</span></button></div><div class="console-actions"><button class="icon-button" id="export-button" aria-label="导出当前面板内容" title="导出"><svg><use href="#i-download"/></svg></button><button class="icon-button" id="clear-button" aria-label="清空当前面板显示" title="清空显示"><svg><use href="#i-trash"/></svg></button></div></div>
+      <div class="console-header"><div class="panel-tabs" role="tablist" aria-label="工作台面板"><button role="tab" aria-selected="true" class="panel-tab active" data-panel="serial"><svg><use href="#i-terminal"/></svg>串口终端</button><button role="tab" aria-selected="false" class="panel-tab" data-panel="wires"><svg><use href="#i-wire"/></svg>我的接线<span class="count" id="wire-count">0</span></button><button role="tab" aria-selected="false" class="panel-tab" data-panel="timers"><svg><use href="#i-chip"/></svg>定时器</button><button role="tab" aria-selected="false" class="panel-tab" id="ethernet-tab" data-panel="ethernet" aria-controls="panel-ethernet" hidden><svg aria-hidden="true"><use href="#i-ethernet"/></svg>网口</button><button role="tab" aria-selected="false" class="panel-tab" data-panel="diagnostics"><svg><use href="#i-info"/></svg>诊断<span class="count" id="diagnostic-count">0</span></button></div><div class="console-actions"><button class="icon-button" id="export-button" aria-label="导出当前面板内容" title="导出"><svg><use href="#i-download"/></svg></button><button class="icon-button" id="clear-button" aria-label="清空当前面板显示" title="清空显示"><svg><use href="#i-trash"/></svg></button></div></div>
       <div class="panel active" id="panel-serial" role="tabpanel">
         <div class="serial-toolbar"><div class="channel-tabs" aria-label="串口通道"><button class="active" data-channel="ch340">USB · CH340</button><button data-channel="rs232">RS232</button><button data-channel="rs485">RS485</button><button data-channel="ttl">TTL · USART2</button></div><div class="serial-options"><label class="serial-mode-control">H6 接口<select id="serial-mode" aria-label="选择 H6 串口接口"><option value="rs485">RS485</option><option value="rs232">RS232</option></select></label><span class="serial-mode-label" id="serial-mode-label">内部通信</span><label class="toggle-label"><input id="auto-scroll" type="checkbox" checked><span>自动滚动</span></label></div></div>
         <div class="channel-note" id="channel-note" hidden></div>
@@ -155,6 +166,27 @@
         <div class="timer-channel-heading"><label for="timer-detail-select">通道详情</label><select id="timer-detail-select" aria-label="选择定时器通道详情"></select><span id="timer-frequency"></span></div>
         <div class="timer-channel-list" id="timer-channel-list"></div>
         <div class="timer-system-list" id="timer-system-list"></div>
+      </div>
+      <div class="panel" id="panel-ethernet" role="tabpanel" aria-labelledby="ethernet-tab" hidden>
+        <div class="ethernet-layout">
+          <div class="ethernet-tests">
+            <div class="ethernet-toolbar"><span>虚拟电脑 <code id="ethernet-virtual-host">192.168.10.1</code></span><button class="text-button" type="button" id="ethernet-demo" title="载入固件后点击运行" disabled>载入网口示例</button></div>
+            <form id="ethernet-form" novalidate>
+              <div class="ethernet-address-row">
+                <label class="field-label">板端 IPv4 地址<input id="ethernet-target" value="192.168.10.2" spellcheck="false" autocomplete="off" required></label>
+                <button class="button secondary" type="button" id="ethernet-ping" disabled>Ping</button>
+              </div>
+              <label class="field-label">板端 UDP 端口<input id="ethernet-port" type="number" value="5000" min="1" max="65535" step="1" required></label>
+              <label class="field-label">UDP 数据<textarea id="ethernet-payload" spellcheck="false" rows="2" maxlength="1472">Hello</textarea></label>
+              <div class="ethernet-send-row"><button class="button primary" type="submit" id="ethernet-send" disabled>发送 UDP</button><span id="ethernet-send-note">运行固件并等待链路就绪</span></div>
+            </form>
+            <ol id="ethernet-results" class="ethernet-results" aria-label="网口测试结果" aria-live="polite" hidden></ol>
+          </div>
+          <section class="ethernet-trace" aria-labelledby="ethernet-trace-heading">
+            <div class="ethernet-trace-heading"><h3 id="ethernet-trace-heading">以太网帧</h3><span>方向以开发板为准</span></div>
+            <div id="ethernet-frames" class="ethernet-frames" tabindex="0" aria-label="开发板以太网帧"></div>
+          </section>
+        </div>
       </div>
       <div class="panel" id="panel-diagnostics" role="tabpanel" hidden><div class="diagnostics-intro">仿真内核的运行提示与支持范围。未实现的外设访问会在这里明确报告。</div><div id="diagnostic-list" class="diagnostic-list"></div></div>
     </section>
@@ -229,7 +261,7 @@
       <label class="theme-choice"><input type="radio" name="theme-color" value="rose"><span class="theme-swatch theme-rose" aria-hidden="true"></span><span>玫红</span></label>
       <label class="theme-choice"><input type="radio" name="theme-color" value="amber"><span class="theme-swatch theme-amber" aria-hidden="true"></span><span>琥珀</span></label>
     </div></fieldset>
-    <section class="update-card" aria-label="软件更新"><div class="update-heading"><strong id="update-current">当前版本 0.9.0</strong><button class="button secondary" id="check-updates">检查更新</button></div><p id="update-status" role="status">更新来自本项目的 GitHub 发行版。</p><div id="update-downloads" class="update-downloads" hidden></div><div id="update-actions" hidden><progress id="update-progress" max="100" value="0" aria-label="更新下载进度"></progress><p id="update-install-status" role="status"></p><button id="download-update" class="button primary">下载更新</button><button id="install-update" class="button primary" hidden>安装并重启</button><button id="update-save-project" class="text-button">保存当前工程</button></div><p class="update-note">在此下载并校验更新，保存工程后点击安装。Linux 系统安装会请求系统授权。</p></section>
+    <section class="update-card" aria-label="软件更新"><div class="update-heading"><strong id="update-current">当前版本 0.10.0</strong><button class="button secondary" id="check-updates">检查更新</button></div><p id="update-status" role="status">更新来自本项目的 GitHub 发行版。</p><div id="update-downloads" class="update-downloads" hidden></div><div id="update-actions" hidden><progress id="update-progress" max="100" value="0" aria-label="更新下载进度"></progress><p id="update-install-status" role="status"></p><button id="download-update" class="button primary">下载更新</button><button id="install-update" class="button primary" hidden>安装并重启</button><button id="update-save-project" class="text-button">保存当前工程</button></div><p class="update-note">在此下载并校验更新，保存工程后点击安装。Linux 系统安装会请求系统授权。</p></section>
     <button class="button primary full-width" data-close>完成</button></dialog>
 
   <dialog id="info-dialog" class="dialog"><div class="dialog-heading"><span class="eyebrow" id="info-eyebrow">BOARD PROFILE</span><button class="icon-button" data-close aria-label="关闭详情"><svg><use href="#i-close"/></svg></button></div><h2 id="info-title">开发板信息</h2><div id="info-content" class="info-content"></div><button class="button primary full-width" data-close>知道了</button></dialog>

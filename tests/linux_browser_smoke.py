@@ -37,6 +37,7 @@ with tempfile.TemporaryDirectory(prefix='cimc-browser-') as directory:
                 'ui_smoke.py','key_ui_smoke.py','laptop_smoke.py','schematic_smoke.py','multifirmware_ui_smoke.py',
                 'update_ui_smoke.py','self_update_ui_smoke.py','v2_schematic_smoke.py','v2_ui_smoke.py',
                 'timer_ui_smoke.py','theme_ui_smoke.py','serial_log_ui_smoke.py','sd_card_ui_smoke.py',
+                'ethernet_ui_smoke.py',
             ):
                 subprocess.run([sys.executable,str(ROOT/'tests'/script),url],cwd=ROOT,check=True)
             with sync_playwright() as playwright:

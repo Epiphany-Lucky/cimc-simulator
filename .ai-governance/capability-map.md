@@ -46,3 +46,4 @@
 | 串口接收 DMA | 新增并复用 NVIC | engine/dma.py, engine/simulator.py, tests/test_dma.py | 两控制器 16 路寄存器与 GD32F470 的 USART/UART 接收请求映射，复用串口线路、真实 SRAM 和 NVIC，支持直接普通/循环接收 |
 | 串口工作台分行 | 扩展 | web/app.js, tests/serial_log_ui_smoke.py | 复用已有日志字节和 ID，跨轮询接续同通道 TX，统一文本显示与导出分行 |
 | SDIO 与虚拟 TF 卡 | 新增并集成 | engine/sdio.py, engine/simulator.py, engine/server.py, web/app.js | V1/V2 共用原图固定网络及 PE2 检测，ARM 固件经 SDIO 轮询 FIFO 访问会话镜像，工作台支持只读挂载及独立导出 |
+| V2 虚拟以太网 | 新增并复用 ARM 内核 | engine/ethernet.py, engine/ethernet_peer.py, engine/simulator.py, web/app.js | 按固定 RMII 连接驱动 LAN8720A，使用 MAC DMA 访问 SRAM，复用 NVIC 与工作台命令。虚拟电脑在内核内提供 ARP、Ping、UDP 探测 |

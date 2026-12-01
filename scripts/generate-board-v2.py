@@ -107,6 +107,8 @@ board['fixedPulls'] = [
                            ('R9', 'SD_DAT0'), ('R16', 'SD_DAT1'), ('R18', 'SD_DAT2'),
                            ('R19', 'SD_DAT3'), ('R20', 'SD_CMD'), ('R21', 'SD_CD'))
 ]
+board['fixedPulls'].append({'net': 'PHY_RST', 'level': 0, 'resistanceOhms': 10000,
+                            'component': 'R54', 'evidence': 'V2 schematic p5 R54, 10k to DGND'})
 board['provisionalFixedNets'] = []
 board['fixedVisualWires'] = []
 examples = [('H10.1', 'H10.3'), ('H10.2', 'H10.4'),

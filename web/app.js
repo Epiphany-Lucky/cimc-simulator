@@ -15,6 +15,7 @@
   let schematicPage = 1, schematicReturnFocus = null;
   let firmwareDraft = [], firmwareDraftBoot = null, firmwareDraftSequence = 0, firmwareSetBusy = false, firmwareSetReturnFocus = null;
   let sdCardOperation = '';
+  let ethernetBusy = false, lastEthernetResults = '', lastEthernetFrames = '';
   let schematicTitles = ['MCU 与排针','板载外设','电源','串口通信'];
   const heldKeys = new Set();
   const pendingKeyStates = new Map();
@@ -120,6 +121,7 @@
     document.querySelectorAll('.pin').forEach(b => b.disabled = !connected || b.dataset.connectable === 'false');
     updateFirmwareSetControls();
     updateSdCard();
+    updateEthernet();
   }
 
   function renderState(next) {
@@ -604,6 +606,122 @@
     finally { sdCardOperation = ''; updateSdCard(); }
   }
 
+  function updateEthernet() {
+    const v2 = board?.id === 'cimc-v2';
+    $('ethernet-card').hidden = !v2;
+    $('ethernet-tab').hidden = !v2;
+    $('console-card').classList.toggle('ethernet-available', v2);
+    if (!v2) {
+      if (activePanel === 'ethernet') activatePanel('serial');
+      return;
+    }
+    const ethernet = connected ? state?.ethernet : null;
+    const locked = !ethernet || busy || ethernetBusy;
+    const cable = $('ethernet-cable');
+    if (!ethernetBusy) cable.checked = !!ethernet?.connected;
+    cable.disabled = locked;
+    let label = connected ? '当前内核不支持网口' : '等待内核连接';
+    if (ethernet) label = !ethernet.connected ? '虚拟网线已断开' : ethernet.linkUp ? '链路已连接' : '等待固件初始化';
+    const status = $('ethernet-link-status');
+    if (status.textContent !== label) status.textContent = label;
+    $('ethernet-peer-ip').textContent = ethernet?.peerIp || '—';
+    $('ethernet-virtual-host').textContent = ethernet?.peerIp || '—';
+    $('ethernet-tx').textContent = Number(ethernet?.framesTx || 0).toLocaleString('zh-CN');
+    $('ethernet-rx').textContent = Number(ethernet?.framesRx || 0).toLocaleString('zh-CN');
+    $('ethernet-demo').disabled = locked;
+    const canSend = !locked && ethernet.linkUp && isRunning();
+    $('ethernet-ping').disabled = !canSend;
+    $('ethernet-send').disabled = !canSend;
+    const note = $('ethernet-send-note');
+    note.textContent = !ethernet ? label : !ethernet.connected ? '接上虚拟网线后发送'
+      : !isRunning() ? '运行固件后发送' : !ethernet.linkUp ? '等待链路就绪' : '';
+    note.hidden = !note.textContent;
+    if (activePanel === 'ethernet') {
+      $('clear-button').disabled = locked;
+      $('export-button').disabled = !ethernet;
+      renderEthernet(ethernet);
+    }
+  }
+
+  function renderEthernet(ethernet) {
+    const results = (ethernet?.results || []).slice(-8).reverse();
+    const resultSignature = JSON.stringify(results);
+    if (lastEthernetResults !== resultSignature) {
+      lastEthernetResults = resultSignature;
+      const resultLabels = { pending: '等待回复', replied: '收到回复', timeout: '超时', cancelled: '已取消', error: '失败' };
+      const list = $('ethernet-results');
+      list.hidden = !results.length;
+      list.replaceChildren(...results.map(result => {
+        const row = node('li', 'ethernet-result');
+        row.dataset.status = result.status;
+        const target = result.port ? `${result.ip}:${result.port}` : result.ip;
+        const label = result.kind === 'ping' ? 'Ping' : 'UDP';
+        const message = result.message || resultLabels[result.status] || result.status;
+        const elapsed = Number.isFinite(result.elapsedMs) ? ` · ${result.elapsedMs} ms` : '';
+        row.append(node('strong', '', `${label} · ${target}`), node('span', '', message + elapsed));
+        if (result.status === 'replied' && typeof result.payload === 'string') {
+          row.append(node('code', '', result.payload || '空数据（0 字节）'));
+        }
+        return row;
+      }));
+    }
+
+    const frames = (ethernet?.frames || []).slice().reverse();
+    const frameSignature = JSON.stringify(frames);
+    if (lastEthernetFrames !== frameSignature) {
+      lastEthernetFrames = frameSignature;
+      const list = $('ethernet-frames');
+      const opened = new Set(Array.from(list.querySelectorAll('details[open]'), row => row.dataset.frame));
+      const rows = frames.map(frame => {
+        const transmitted = frame.direction === 'tx';
+        const row = node('details', 'ethernet-frame');
+        row.dataset.frame = frame.id;
+        row.open = opened.has(row.dataset.frame);
+        const heading = node('summary');
+        heading.append(node('span', `log-direction ${transmitted ? 'tx' : 'rx'}`, transmitted ? '板端 TX' : '板端 RX'),
+          node('span', '', `${frame.summary} · ${frame.length} B`));
+        const more = frame.length > 128 ? '\n… 显示前 128 字节' : '';
+        row.append(heading, node('pre', '', frame.hex + more));
+        return row;
+      });
+      list.replaceChildren(...(rows.length ? rows : [node('p', '', '等待以太网帧')]));
+    }
+  }
+
+  async function ethernetCommand(action, fields) {
+    if (ethernetBusy) return null;
+    ethernetBusy = true;
+    updateEthernet();
+    try { return await command(action, fields); }
+    finally { ethernetBusy = false; updateEthernet(); }
+  }
+
+  function sendEthernet(action) {
+    if ($(action === 'eth_ping' ? 'ethernet-ping' : 'ethernet-send').disabled) return;
+    const target = $('ethernet-target');
+    const ip = target.value.trim();
+    const addressMatch = /^192\.168\.10\.([1-9]\d{0,2})$/.exec(ip);
+    if (!addressMatch || Number(addressMatch[1]) < 2 || Number(addressMatch[1]) > 254) {
+      toast('板端 IPv4 地址须在 192.168.10.2 至 192.168.10.254 之间。', true);
+      target.focus();
+      return;
+    }
+    if (action === 'eth_ping') { void ethernetCommand(action, { ip }); return; }
+    const portField = $('ethernet-port'), port = portField.valueAsNumber;
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      toast('UDP 端口须为 1 到 65535 之间的整数。', true);
+      portField.focus();
+      return;
+    }
+    const payloadField = $('ethernet-payload'), payload = payloadField.value;
+    if (new TextEncoder().encode(payload).length > 1472) {
+      toast('UDP 数据最多 1472 个 UTF-8 字节。', true);
+      payloadField.focus();
+      return;
+    }
+    void ethernetCommand(action, { ip, port, payload });
+  }
+
   function empty(icon, title, subtitle) { const e = node('div','empty-state'); const i = node('span','empty-icon'); i.innerHTML = svg(icon); e.append(i,node('p','',title),node('span','',subtitle)); return e; }
   function logTime(value) { if (!value) return '—'; if (typeof value === 'string' && /^\d\d:\d\d/.test(value)) return value; const date = new Date(typeof value === 'number' && value < 1e12 ? value * 1000 : value); return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleTimeString('en-GB', { hour12:false }); }
   function serialEntries() { return (state?.serial || []).filter((entry,index) => (entry.channel || 'ch340').toLowerCase() === channel && (Number(entry.id) || index) > serialCutoff); }
@@ -750,7 +868,10 @@
     document.querySelectorAll('[data-panel]').forEach(b => { const active = b.dataset.panel === name; b.classList.toggle('active',active); b.setAttribute('aria-selected',String(active)); });
     document.querySelectorAll('.panel').forEach(panel => { const active = panel.id === `panel-${name}`; panel.hidden = !active; panel.classList.toggle('active',active); });
     $('clear-button').hidden = name === 'timers';
+    $('clear-button').disabled = false;
+    $('export-button').disabled = false;
     if (name === 'timers') renderTimers();
+    if (name === 'ethernet') updateEthernet();
   }
 
   async function loadDemo() {
@@ -955,6 +1076,26 @@
   $('sd-card-eject').addEventListener('click', () => {
     void changeSdCard('正在弹出…', () => command('sd_eject'));
   });
+  $('ethernet-cable').addEventListener('change', event => {
+    void ethernetCommand('eth_link', { connected: event.currentTarget.checked });
+  });
+  $('ethernet-open').addEventListener('click', () => {
+    activatePanel('ethernet');
+    $('ethernet-tab').focus({ preventScroll: true });
+    $('console-card').scrollIntoView({ behavior: preferences.motion ? 'auto' : 'smooth', block: 'start' });
+  });
+  $('ethernet-demo').addEventListener('click', async () => {
+    if (await ethernetCommand('eth_demo')) {
+      $('ethernet-target').value = '192.168.10.2';
+      $('ethernet-port').value = '5000';
+      toast('网口示例已载入。点击运行，等待链路就绪。');
+    }
+  });
+  $('ethernet-ping').addEventListener('click', () => sendEthernet('eth_ping'));
+  $('ethernet-form').addEventListener('submit', event => {
+    event.preventDefault();
+    sendEthernet('eth_udp');
+  });
   $('run-button').addEventListener('click', () => command(isRunning() ? 'pause' : 'run'));
   $('reset-button').addEventListener('click', async () => { releaseKeys(); if (await command('reset')) { serialCutoff = -1; diagnosticCutoff = 0; toast('固件已复位，用户跳线保持不变。'); } });
   $('step-button').addEventListener('click', () => command('step'));
@@ -1121,8 +1262,36 @@
   });
   $('import-project').addEventListener('click',() => $('project-file').click());
   $('project-file').addEventListener('change',async e => { const file=e.target.files[0];if(!file)return;try { const project=JSON.parse(await file.text());if(await command('project_load',{project})){serialCutoff=-1;diagnosticCutoff=0;toast(project.version >= 3 ? '固件与接线工程已恢复。' : '旧版接线工程已恢复。');} }catch(error){toast(`无法打开工程文件：${error.message}`,true);}finally{e.target.value='';} });
-  $('export-button').addEventListener('click',async () => { if(activePanel==='timers'){saveFile(`cimc-timers-${stamp()}.json`,JSON.stringify({clock:state?.clock,timers:state?.timers,systick:state?.systick,watchdogs:state?.watchdogs},null,2));return;} if(activePanel==='wires'){$('save-project').click();return;} if(activePanel==='diagnostics'){saveFile(`cimc-diagnostics-${stamp()}.json`,JSON.stringify(state?.diagnostics||[],null,2));return;} const lines=serialLogRows(state?.serial||[], true).map(e=>`[${logTime(e.time)}] [${e.channel}] [${e.direction}] ${e.text??e.hex??''}`);saveFile(`cimc-serial-${stamp()}.txt`,lines.join('\n'),'text/plain;charset=utf-8');toast('串口日志已导出。'); });
-  $('clear-button').addEventListener('click',() => { if(activePanel==='wires'){toast('请使用每条跳线旁的删除按钮，避免误删接线。');return;} if(activePanel==='diagnostics'){diagnosticCutoff=(state?.diagnostics||[]).length;renderDiagnostics(true);return;} serialCutoff=Math.max(-1,...(state?.serial||[]).map((e,i)=>Number(e.id)||i));renderSerial(true);toast('已清空当前日志显示。'); });
+  $('export-button').addEventListener('click', () => {
+    if (activePanel === 'ethernet') {
+      saveFile(`cimc-ethernet-${stamp()}.json`, JSON.stringify(state?.ethernet ?? {}, null, 2));
+      return;
+    }
+    if (activePanel === 'timers') {
+      saveFile(`cimc-timers-${stamp()}.json`, JSON.stringify({clock:state?.clock,timers:state?.timers,systick:state?.systick,watchdogs:state?.watchdogs}, null, 2));
+      return;
+    }
+    if (activePanel === 'wires') { $('save-project').click(); return; }
+    if (activePanel === 'diagnostics') {
+      saveFile(`cimc-diagnostics-${stamp()}.json`, JSON.stringify(state?.diagnostics || [], null, 2));
+      return;
+    }
+    const lines = serialLogRows(state?.serial || [], true).map(e => `[${logTime(e.time)}] [${e.channel}] [${e.direction}] ${e.text ?? e.hex ?? ''}`);
+    saveFile(`cimc-serial-${stamp()}.txt`, lines.join('\n'), 'text/plain;charset=utf-8');
+    toast('串口日志已导出。');
+  });
+  $('clear-button').addEventListener('click', () => {
+    if (activePanel === 'ethernet') { void ethernetCommand('eth_clear'); return; }
+    if (activePanel === 'wires') { toast('请使用每条跳线旁的删除按钮，避免误删接线。'); return; }
+    if (activePanel === 'diagnostics') {
+      diagnosticCutoff = (state?.diagnostics || []).length;
+      renderDiagnostics(true);
+      return;
+    }
+    serialCutoff = Math.max(-1, ...(state?.serial || []).map((e, i) => Number(e.id) || i));
+    renderSerial(true);
+    toast('已清空当前日志显示。');
+  });
 
   function applyPreferences() {
     document.body.classList.toggle('show-pin-labels', preferences.labels);

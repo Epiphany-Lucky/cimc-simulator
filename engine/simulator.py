@@ -26,6 +26,8 @@ from timers import TimerBank
 from watchdogs import Watchdogs
 from dma import DmaBank, DMAR
 from sdio import SdioDevice, is_sdio_fifo
+from ethernet import EthernetDevice
+from ethernet_peer import EthernetPeer
 
 FLASH = 0x08000000
 FLASH_SIZE = 0x80000
@@ -41,6 +43,14 @@ UART_STOP_BITS = (1, 0.5, 2, 1.5)  # USART_CTL1.STB / USART_CR2.STOP encoding.
 SDIO_PINS = (('PD2','SD_CMD'), ('PC12','SD_CLK'), ('PC8','SD_DAT0'),
              ('PC9','SD_DAT1'), ('PC10','SD_DAT2'), ('PC11','SD_DAT3'))
 SDIO_NETS = {terminal for _,terminal in SDIO_PINS} | {'SD_CD'}
+ETHERNET_PINS = (('PC1','ETH_MDC'), ('PA2','ETH_MDIO'), ('PA1','ETH_REF_CLK'),
+                 ('PA7','ETH_CRS_DV'), ('PC4','ETH_RXD0'), ('PC5','ETH_RXD1'),
+                 ('PB11','ETH_TX_EN'), ('PB12','ETH_TXD0'), ('PB13','ETH_TXD1'))
+ETHERNET_NETS = {terminal for _,terminal in ETHERNET_PINS} | {'PHY_RST'}
+ETHERNET_IRQ = 61
+SYSCFG_CFG1 = 0x40013804
+SYSCFG_CLOCK = 1 << 14
+RMII_SELECT = 1 << 23
 POWER_NETS = {'DGND','AGND','GND','0V','3V3','3.3V','VCC','5V'}
 CORE_REGS = [UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R12, UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_XPSR]
 
@@ -163,6 +173,8 @@ class Simulator:
         self.v2_devices=V2Devices(self)
         self.dma=DmaBank(self,UART,SRAM,SRAM_SIZE)
         self.sdio=SdioDevice(self)
+        self.ethernet_peer=EthernetPeer(self)
+        self.ethernet=EthernetDevice(self)
         self._reset_devices()
         self.worker=threading.Thread(target=self._worker,daemon=True)
         self.worker.start()
@@ -250,6 +262,8 @@ class Simulator:
         self.uart_irqs=0
         self.dma.reset()
         self.sdio.reset()
+        self.ethernet_peer.reset()
+        self.ethernet.reset()
         self.active_exception=0
         self.pending_reset=False
         self._flash_write_pages=set()
@@ -305,13 +319,23 @@ class Simulator:
         return True
 
     def _sdio_path(self,wide=False):
-        for pin,terminal in SDIO_PINS if wide else SDIO_PINS[:3]:
+        return self._fixed_af_path(SDIO_PINS if wide else SDIO_PINS[:3],SDIO_NETS,12)
+
+    def _ethernet_path(self):
+        return (self.board['id']=='cimc-v2' and bool(self.regs.get(SYSCFG_CFG1,0)&RMII_SELECT)
+                and self._fixed_af_path(ETHERNET_PINS,ETHERNET_NETS,11))
+
+    def _ethernet_phy_powered(self):
+        return self.board['id']=='cimc-v2' and self.net_level('PHY_RST')==1
+
+    def _fixed_af_path(self,pins,signal_nets,function):
+        for pin,terminal in pins:
             port=pin[:2];index=int(pin[2:])
             if (self.gpio_state[port]['mode']>>(2*index))&3!=2:return False
             af=self.regs.get(GPIO[port]+(32 if index<8 else 36),0)
-            if (af>>(4*(index%8)))&15!=12:return False
+            if (af>>(4*(index%8)))&15!=function:return False
             nets=self.connected(pin)
-            if terminal not in nets or nets & POWER_NETS or len(nets & SDIO_NETS)!=1:return False
+            if terminal not in nets or nets & POWER_NETS or len(nets & signal_nets)!=1:return False
             for net in nets-{pin}:
                 if net[:2] in GPIO and net[2:].isdigit():
                     other=int(net[2:])
@@ -584,6 +608,10 @@ class Simulator:
 
     def _read(self,a):
         self._sync_timing()
+        if self.board['id']=='cimc-v2':
+            if self.ethernet.contains(a):return self.ethernet.read(a)
+            if a==SYSCFG_CFG1:
+                return self.regs.get(a,0) if self.regs.get(0x40023844,0)&SYSCFG_CLOCK else 0
         if self.sdio.contains(a):return self.sdio.read(a)
         if self.dma.contains(a):return self.dma.read(a)
         if self.timers.contains(a):
@@ -674,6 +702,8 @@ class Simulator:
             self._refresh_timing_deadline()
 
     def _write_register(self,a,v,size=4,byte_offset=0):
+        if self.board['id']=='cimc-v2' and self.ethernet.contains(a):
+            return self.ethernet.write(a,v,size,byte_offset)
         if self.sdio.contains(a):
             if is_sdio_fifo(a) and (size!=4 or byte_offset):
                 raise ValueError('SDIO FIFO 要求字对齐 32 位访问')
@@ -709,6 +739,11 @@ class Simulator:
             return
         previous=self.regs.get(a,0)
         v=((previous&~mask)|(v&mask))&0xFFFFFFFF
+        if self.board['id']=='cimc-v2' and a==SYSCFG_CFG1:
+            if self.regs.get(0x40023844,0)&SYSCFG_CLOCK:
+                if v&~RMII_SELECT:return self._unsupported(a,'写入')
+                self.regs[a]=v
+            return
         self.regs[a]=v
         if self.adc.contains(a):return self.adc.write(a,v,size,byte_offset)
         if self.flash.contains(a):return self.flash.write(a,v,size,byte_offset)
@@ -734,6 +769,7 @@ class Simulator:
                 oled=self.board.get('oled',{})
                 if self.board['id']=='cimc-v2' or port in (oled.get('scl','')[:2],oled.get('sda','')[:2]):self._i2c_edges()
                 self.flash.on_gpio_changed(port)
+                if self.board['id']=='cimc-v2' and port=='PD':self.ethernet.link_changed()
                 return
         for uart,b in UART.items():
             if b<=a<b+0x20:
@@ -765,6 +801,8 @@ class Simulator:
             self.timers.notify_rcu_write(a,self.regs[a])
             self.dma.notify_rcu_write(a,self.regs[a])
             self.sdio.notify_rcu_write(a,self.regs[a])
+            self.ethernet.notify_rcu_write(a,self.regs[a])
+            if a==0x40023824 and v&SYSCFG_CLOCK:self.regs.pop(SYSCFG_CFG1,None)
             self.watchdogs.notify_rcu_write(a,self.regs[a])
             self.adc.notify_rcu_write(a,v)
             self.v2_devices.notify_rcu_write(a,v)
@@ -802,8 +840,7 @@ class Simulator:
         # without counting or ticking the thread instruction we are about to stop.
         # Most instructions have no pending exception. Keep that path free of
         # native register reads and priority selection calls.
-        pending=self.systick['pending'] or (self.nvic_enable and
-            (self.nvic_pending|self.uart_irqs|self.timer_irqs|self.watchdog_irqs|self.dma.irqs)&self.nvic_enable)
+        pending=self.systick['pending'] or (self.nvic_enable and self._pending_irqs(self.nvic_enable))
         if pending and self._eligible_exception():
             uc.emu_stop();return
         hint=None
@@ -906,8 +943,10 @@ class Simulator:
     def _enter_systick(self):
         self._enter_exception(15)
 
-    def _pending_irqs(self):
-        return self.nvic_pending|self.uart_irqs|self.timer_irqs|self.watchdog_irqs|self.dma.irqs
+    def _pending_irqs(self,mask=-1):
+        ethernet_bit=mask&(1<<ETHERNET_IRQ)
+        ethernet_irq=ethernet_bit if ethernet_bit and self.ethernet.irq_pending() else 0
+        return (self.nvic_pending|self.uart_irqs|self.timer_irqs|self.watchdog_irqs|self.dma.irqs|ethernet_irq)&mask
 
     def _refresh_uart_irq(self, uart):
         bit=1<<UART_IRQ[uart]
@@ -923,7 +962,7 @@ class Simulator:
 
     def _pending_exception(self):
         candidates=[15] if self.systick['pending'] else []
-        pending=self._pending_irqs()&self.nvic_enable
+        pending=self._pending_irqs(self.nvic_enable)
         while pending:
             bit=pending&-pending
             candidates.append(bit.bit_length()+15)
@@ -931,8 +970,7 @@ class Simulator:
         return min(candidates,key=lambda number:(self._exception_priority(number),number)) if candidates else 0
 
     def _eligible_exception(self,*,ignore_primask=False):
-        if not (self.systick['pending'] or (self.nvic_enable and
-            (self.nvic_pending|self.uart_irqs|self.timer_irqs|self.watchdog_irqs|self.dma.irqs)&self.nvic_enable)):return 0
+        if not (self.systick['pending'] or (self.nvic_enable and self._pending_irqs(self.nvic_enable))):return 0
         if not self.uc or (not ignore_primask and self.uc.reg_read(UC_ARM_REG_PRIMASK)) or self.uc.reg_read(UC_ARM_REG_FAULTMASK):return 0
         candidate=self._pending_exception()
         if not candidate:return 0
@@ -1150,6 +1188,7 @@ class Simulator:
         if self.board['id']=='cimc-v2':
             self._i2c_edges()
             self.flash.on_gpio_changed('PA')
+            self.ethernet.link_changed()
         self.timers.sample_inputs()
         self._refresh_timing_deadline()
 
@@ -1171,6 +1210,13 @@ class Simulator:
             self.load(raw,data.get('filename','firmware.bin'),a)
         elif action=='load_set':self.load_set(data)
         elif action=='board_select':self.select_board(data.get('boardId'))
+        elif action=='eth_demo':
+            p=self.root/'firmware'/'ethernet_probe.hex'
+            program=assemble((parse_image(p.read_bytes(),'GD32F470 · Ethernet UDP.hex',FLASH),),FLASH)
+            cpu=self._make_cpu(program)
+            with self.lock:
+                self.select_board('cimc-v2')
+                self._install_program(program,cpu)
         elif action=='v2_demo':
             images=[]
             for filename,address in (('v2-bootloader.bin',FLASH),('v2-app.bin',0x08011000)):
@@ -1222,6 +1268,11 @@ class Simulator:
                     if self.status=='running':self.status='paused'
                 elif action=='reset':self.reset()
                 elif action=='sd_eject':self.sdio.eject()
+                elif action in ('eth_link','eth_ping','eth_udp','eth_clear'):
+                    if self.board['id']!='cimc-v2':raise ValueError('虚拟网口适用于 V2.0 板卡')
+                    if action=='eth_link':self.ethernet_peer.set_connected(data.get('connected'))
+                    elif action=='eth_clear':self.ethernet_peer.clear()
+                    else:self.ethernet_peer.probe(action[4:],data.get('ip'),data.get('port'),data.get('payload'))
                 elif action=='step':
                     if not self.uc:raise ValueError('请先载入固件')
                     self.status='paused';self.run_chunk(1)
@@ -1413,4 +1464,5 @@ class Simulator:
                 'serialCompatibility':{channel:self._serial_compatible(self.serial_settings.get(channel),frame)
                                        for channel,frame in serial_parameters.items()},
             }
-            return {'status':self.status,'firmware':self.firmware,'firmwares':[im.metadata() for im in self.program.images] if self.program else [],'bootAddress':f'0x{self.program.boot_address:08X}' if self.program else None,'currentVectorAddress':f"0x{self.regs.get(0xE000ED08,0):08X}" if self.uc else None,'cpu':{'pc':f'0x{pc:08X}','sp':f'0x{sp:08X}','instructions':self.instructions,'model':'Cortex-M4 / Unicorn 2.1.4'},'board':self.board,'leds':leds,'keys':list(self.keys),'oled':{'width':self.oled.width,'height':self.oled.height,'pixels':self.oled.pixels() if oled_visible else [0]*(self.oled.width*self.oled.height),'on':oled_visible},'wires':list(self.wires),'managedWires':self.managed_wires(),'serialMode':self.serial_mode,**serial_state,'adc':self.adc.state(),'flash':self.flash.state(),'sdCard':self.sdio.state(),'internalFlash':self.fmc.state(),'analog':self.v2_devices.state(),'timers':self.timers.state(),'watchdogs':self.watchdogs.state(),'systick':{**self.systick,'inputClockHz':self.hclk_frequency()//(1 if self.systick['ctrl']&4 else 8)},'clock':{'hclkHz':self.hclk_frequency(),'apb1Hz':self.hclk_frequency()//self.apb_clock_ratio()[1],'apb2Hz':self.hclk_frequency()//self.apb_clock_ratio(True)[1],'ticks':self.timing_ticks,'crystalHz':25000000},'serial':list(self.logs),'diagnostics':list(self.diagnostics),'engine':{'version':VERSION,'mode':'functional','cycleAccurate':False,'clockTicksPerInstruction':self.board.get('clockTicksPerInstruction',1),'supported':('TIMER0–13, FWDGT/WWDGT, GPIO, USART RX/IDLE IRQ + RX DMA, GPIO I2C OLED, SDIO polling, SysTick, internal Flash, ADC PC0/PC1/PC2, DAC PA4, SPI0 GD25Q40E' if self.board['id']=='cimc-v2' else 'TIMER0–13, FWDGT/WWDGT, GPIO, USART RX/IDLE IRQ + RX DMA, GPIO I2C OLED, SDIO polling, basic SysTick, software ADC, SPI1 GD25Q40E')}}
+            ethernet=self.ethernet_peer.state() if self.board['id']=='cimc-v2' else None
+            return {'status':self.status,'firmware':self.firmware,'firmwares':[im.metadata() for im in self.program.images] if self.program else [],'bootAddress':f'0x{self.program.boot_address:08X}' if self.program else None,'currentVectorAddress':f"0x{self.regs.get(0xE000ED08,0):08X}" if self.uc else None,'cpu':{'pc':f'0x{pc:08X}','sp':f'0x{sp:08X}','instructions':self.instructions,'model':'Cortex-M4 / Unicorn 2.1.4'},'board':self.board,'leds':leds,'keys':list(self.keys),'oled':{'width':self.oled.width,'height':self.oled.height,'pixels':self.oled.pixels() if oled_visible else [0]*(self.oled.width*self.oled.height),'on':oled_visible},'wires':list(self.wires),'managedWires':self.managed_wires(),'serialMode':self.serial_mode,**serial_state,'adc':self.adc.state(),'flash':self.flash.state(),'sdCard':self.sdio.state(),'ethernet':ethernet,'internalFlash':self.fmc.state(),'analog':self.v2_devices.state(),'timers':self.timers.state(),'watchdogs':self.watchdogs.state(),'systick':{**self.systick,'inputClockHz':self.hclk_frequency()//(1 if self.systick['ctrl']&4 else 8)},'clock':{'hclkHz':self.hclk_frequency(),'apb1Hz':self.hclk_frequency()//self.apb_clock_ratio()[1],'apb2Hz':self.hclk_frequency()//self.apb_clock_ratio(True)[1],'ticks':self.timing_ticks,'crystalHz':25000000},'serial':list(self.logs),'diagnostics':list(self.diagnostics),'engine':{'version':VERSION,'mode':'functional','cycleAccurate':False,'clockTicksPerInstruction':self.board.get('clockTicksPerInstruction',1),'supported':('TIMER0–13, FWDGT/WWDGT, GPIO, USART RX/IDLE IRQ + RX DMA, GPIO I2C OLED, SDIO polling, SysTick, internal Flash, ADC PC0/PC1/PC2, DAC PA4, SPI0 GD25Q40E, RMII Ethernet' if self.board['id']=='cimc-v2' else 'TIMER0–13, FWDGT/WWDGT, GPIO, USART RX/IDLE IRQ + RX DMA, GPIO I2C OLED, SDIO polling, basic SysTick, software ADC, SPI1 GD25Q40E')}}

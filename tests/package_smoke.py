@@ -39,7 +39,7 @@ def has_tx(current,text,channel='ch340'):
     return text.encode('utf-8') in stream
 
 def fail(description,current):
-    evidence={key:current.get(key) for key in ('status','cpu','serial','diagnostics','serialMode','wires')}
+    evidence={key:current.get(key) for key in ('status','cpu','serial','diagnostics','serialMode','wires','ethernet')}
     raise RuntimeError(description+'; state='+json.dumps(evidence,ensure_ascii=False))
 
 def verify_application(letter,base,led):
@@ -265,6 +265,21 @@ try:
     saved=project()
     assert saved['boardId']=='cimc-v2' and saved['adc1Voltage']==1.65
     print('PASS: packaged V2 real Bootloader/App + USART IRQ/CRC version + ADC/DAC/SPI initialization + project export',flush=True)
+    command('eth_demo')
+    command('run')
+    wait_for(lambda s:s['ethernet']['linkUp'],'V2 Ethernet PHY link')
+    command('eth_ping',ip='192.168.10.2')
+    wait_for(lambda s:any(r['kind']=='ping' and r['status']=='replied' for r in s['ethernet']['results']),
+             'V2 firmware ICMP Echo Reply')
+    message='CIMC 网口'
+    command('eth_udp',ip='192.168.10.2',port=5000,payload=message)
+    packet=wait_for(lambda s:any(r['kind']=='udp' and r['status']=='replied' for r in s['ethernet']['results']),
+                    'V2 firmware UDP Echo')
+    assert packet['ethernet']['results'][-1]['payload']==message,packet['ethernet']
+    assert packet['ethernet']['framesTx']>=3 and packet['ethernet']['framesRx']>=3,packet['ethernet']
+    assert not command('eth_link',connected=False)['ethernet']['linkUp']
+    command('pause')
+    print('PASS: packaged V2 LAN8720A + ARM network demo, ICMP and UTF-8 UDP echo through MAC DMA',flush=True)
     print('PASS: packaged engine + Keil HEX/BIN + OLED + UART + ADC + H6 switch + SPI Flash program/erase + '
           '3-image Bootloader to A/B + direct B + project v3 restore (real UART/VTOR/LED) + SysTick scheduler')
 finally:
