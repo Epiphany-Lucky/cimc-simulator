@@ -480,6 +480,9 @@ class Timer:
         return bool(self.bank.sim.regs.get(address, 0) & (1 << self.clock_bit))
 
     def read(self, offset):
+        if self.basic and offset == 8:
+            # STM32F4 HAL reads the reserved SMCR slot on TIM6/7.
+            return 0
         if offset not in self.registers:
             return self.fault(f'未实现的寄存器读取 0x{self.base+offset:08X}')
         if not self.clocked():

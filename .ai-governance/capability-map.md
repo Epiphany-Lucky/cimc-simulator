@@ -47,3 +47,5 @@
 | 串口工作台分行 | 扩展 | web/app.js, tests/serial_log_ui_smoke.py | 复用已有日志字节和 ID，跨轮询接续同通道 TX，统一文本显示与导出分行 |
 | SDIO 与虚拟 TF 卡 | 新增并集成 | engine/sdio.py, engine/simulator.py, engine/server.py, web/app.js | V1/V2 共用原图固定网络及 PE2 检测，ARM 固件经 SDIO 轮询 FIFO 访问会话镜像，工作台支持只读挂载及独立导出 |
 | V2 虚拟以太网 | 新增并复用 ARM 内核 | engine/ethernet.py, engine/ethernet_peer.py, engine/simulator.py, web/app.js | 按固定 RMII 连接驱动 LAN8720A，使用 MAC DMA 访问 SRAM，复用 NVIC 与工作台命令。虚拟电脑在内核内提供 ARP、Ping、UDP 探测 |
+| 硬件 I2C1 OLED 写入 | 扩展 | engine/i2c_oled.py, engine/simulator.py, tests/test_i2c_oled.py | 复用 OLED 控制器和接线检查，覆盖 PB8/PB9 上 7 位主发送轮询及地址确认 |
+| V1/V2 DAC 循环 DMA | 扩展 | engine/v2_devices.py, engine/timers.py, engine/dma.py, tests/test_timer_triggers.py | 复用 TRGO、DMA 流、真实 SRAM 与 NVIC，DAC0 PA4 支持半字循环搬运及欠载标志 |

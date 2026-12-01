@@ -99,6 +99,11 @@ class TimerTests(unittest.TestCase):
                 self.assertEqual(self.read(index, 0x24), (0x89ABC000 + index) & mask)
         self.assertFalse(self.bank.contains(0x40002400))
 
+    def test_basic_timer_reserved_slave_mode_read_returns_zero(self):
+        for index in (5, 6):
+            self.enable(index)
+            self.assertEqual(self.read(index, 8), 0)
+
     def test_clock_gating_and_reset_on_every_timer(self):
         for index in range(14):
             with self.subTest(timer=index):

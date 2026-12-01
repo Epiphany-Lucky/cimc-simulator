@@ -1,7 +1,11 @@
-"""V2 DAC0/PA4 and the shared polling SPI0 controller."""
+"""DAC0/PA4 on both boards and the V2 polling SPI0 controller."""
 
 SPI0 = 0x40013000
 DAC0 = 0x40007400
+DAC_HOLDING_OFFSETS = (8, 12, 16)
+DAC_ENABLE, DAC_TRIGGER_ENABLE = 1, 1 << 2
+DAC_DMA_ENABLE, DAC_DMA_UNDERRUN = 1 << 12, 1 << 13
+DAC_IRQ = 1 << 54  # Shared with TIMER5 (STM32 TIM6).
 GPIOA = 0x40020000
 RCU_AHB1EN = 0x40023830
 RCU_APB1EN = 0x40023840
@@ -17,9 +21,12 @@ class V2Devices:
     def active(self):
         return getattr(self.sim, 'board', {}).get('id') == 'cimc-v2'
 
+    def dac_active(self):
+        return getattr(self.sim, 'board', {}).get('id') in ('cimc-v1', 'cimc-v2')
+
     def contains(self, address):
-        return self.active() and (SPI0 <= address < SPI0 + 0x400 or
-                                  DAC0 <= address < DAC0 + 0x400)
+        return ((SPI0 <= address < SPI0 + 0x400 and self.active()) or
+                (DAC0 <= address < DAC0 + 0x400 and self.dac_active()))
 
     def reset(self):
         self._reset_spi()
@@ -33,6 +40,7 @@ class V2Devices:
         self.dac = {offset: 0 for offset in range(0, 0x38, 4)}
         self.dac_holding = 0
         self.dac_output = 0
+        self.dac_dma_pending = False
 
     def notify_rcu_write(self, address, value):
         if address == RCU_APB2RST and value & (1 << 12):
@@ -41,9 +49,11 @@ class V2Devices:
                 self.sim.flash.reset(controller_only=True)
         if address == RCU_APB1RST and value & (1 << 29):
             self._reset_dac()
+        elif address == RCU_APB1EN and not value & (1 << 29):
+            self.dac_dma_pending = False
 
     def _error(self, message):
-        self.sim.diagnose('V2 模拟外设：' + message)
+        self.sim.diagnose('模拟外设：' + message)
         return 0
 
     def _clocked(self, kind):
@@ -78,13 +88,23 @@ class V2Devices:
 
     def _update_dac(self, triggered=False):
         control = self.dac[0]
-        if not control & 1:
+        if not control & DAC_ENABLE:
             return
-        if control & 4 and not triggered:
+        if control & DAC_TRIGGER_ENABLE and not triggered:
             return
         if self._dac_valid():
             self.dac_output = self.dac_holding
             self.dac[0x2C] = self.dac_output
+
+    @property
+    def dac_irq(self):
+        if self.dac_active() and self._clocked('dac') and self.dac[0] & self.dac[0x34] & DAC_DMA_UNDERRUN:
+            return DAC_IRQ
+        return 0
+
+    def service_dac_dma(self):
+        if self.dac_dma_pending and self.sim.dma.transfer_dac():
+            self.dac_dma_pending = False
 
     def read(self, address):
         if SPI0 <= address < SPI0 + 0x400:
@@ -153,16 +173,18 @@ class V2Devices:
         if offset in (0x2C, 0x30):
             return
         if offset == 0:
-            if merged & ~0x3F:
-                return self._error('DAC0 OUT0 波形、DMA和中断尚未实现')
+            if merged & ~(0x3F | DAC_DMA_ENABLE | DAC_DMA_UNDERRUN):
+                return self._error('DAC0 内置波形与 OUT1 尚未实现')
             self.dac[0] = merged
+            if merged & (DAC_ENABLE | DAC_DMA_ENABLE) != (DAC_ENABLE | DAC_DMA_ENABLE):
+                self.dac_dma_pending = False
             self._update_dac()
         elif offset == 4:
             if merged & ~1:
                 return self._error('DAC0 OUT1 软件触发尚未实现')
             if merged & 1 and (self.dac[0]>>3)&7==7:
                 self._update_dac(triggered=True)
-        elif offset in (8, 12, 16):
+        elif offset in DAC_HOLDING_OFFSETS:
             self.dac[offset] = merged
             if offset == 8:
                 self.dac_holding = merged & 4095
@@ -171,19 +193,33 @@ class V2Devices:
             else:
                 self.dac_holding = (merged & 255) << 4
             self._update_dac()
+        elif offset == 0x34:
+            self.dac[0x34] &= ~(value & mask & DAC_DMA_UNDERRUN)
         elif merged:
-            return self._error('DAC0 OUT1、双通道与DMA状态尚未实现')
+            return self._error('DAC0 OUT1 与双通道尚未实现')
 
     def timer_trigger(self,timer,event,level=True):
-        if not self.active() or not level or event!='trgo':return
-        control=self.dac[0]
-        sources=(5,7,6,4,1,3)
-        selection=(control>>3)&7
-        if control&4 and selection<len(sources) and sources[selection]==timer:
-            self._update_dac(triggered=True)
+        if not self.dac_active() or not self._clocked('dac') or not level or event != 'trgo':
+            return
+        control = self.dac[0]
+        sources = (5, 7, 6, 4, 1, 3)
+        selection = (control >> 3) & 7
+        if (control & (DAC_ENABLE | DAC_TRIGGER_ENABLE) != (DAC_ENABLE | DAC_TRIGGER_ENABLE) or
+                selection >= len(sources) or sources[selection] != timer):
+            return
+        # The conversion consumes the previous holding value. DMA supplies the next one.
+        self._update_dac(triggered=True)
+        if not control & DAC_DMA_ENABLE or self.dac[0x34] & DAC_DMA_UNDERRUN:
+            return
+        if self.dac_dma_pending:
+            self.dac[0x34] |= DAC_DMA_UNDERRUN
+            self.dac_dma_pending = False
+            return
+        self.dac_dma_pending = True
+        self.service_dac_dma()
 
     def state(self):
-        enabled = self.active() and self._clocked('dac') and bool(self.dac[0] & 1)
+        enabled = self.dac_active() and self._clocked('dac') and bool(self.dac[0] & DAC_ENABLE)
         analog_pin = (self.sim.gpio_state['PA']['mode'] >> 8) & 3 == 3
         output_active = enabled and analog_pin and bool(self.sim.regs.get(RCU_AHB1EN, 0) & 1)
         return {'dac': {'value': self.dac_output,

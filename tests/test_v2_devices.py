@@ -113,7 +113,7 @@ class V2AnalogTests(unittest.TestCase):
         self.assertAlmostEqual(self.devices.state()['dac']['voltage'], 2048 * 3.3 / 4095)
 
     def test_dac_requires_clock_analog_pin_and_rejects_other_modes(self):
-        for kind in ('clock', 'gpio_clock', 'mode', 'dma', 'waveform', 'channel'):
+        for kind in ('clock', 'gpio_clock', 'mode', 'waveform', 'channel'):
             with self.subTest(kind=kind):
                 self.setUp()
                 if kind == 'clock':
@@ -122,7 +122,7 @@ class V2AnalogTests(unittest.TestCase):
                     self.sim.regs[RCU_AHB1EN] = 0
                 elif kind == 'mode':
                     self.sim.gpio_state['PA']['mode'] = 0
-                self.devices.write(DAC0, {'dma': 4097, 'waveform': 1 << 6, 'channel': 1 << 16}.get(kind, 1))
+                self.devices.write(DAC0, {'waveform': 1 << 6, 'channel': 1 << 16}.get(kind, 1))
                 self.assertTrue(self.sim.errors)
         self.setUp()
         self.devices.write(DAC0, 1)
@@ -131,10 +131,13 @@ class V2AnalogTests(unittest.TestCase):
         self.assertEqual(self.devices.dac_output, 0)
         self.assertFalse(self.devices.state()['dac']['enabled'])
 
-    def test_v1_cannot_claim_v2_analog_address_ranges(self):
+    def test_v1_keeps_spi_mapping_and_uses_pa4_dac(self):
         self.sim.board['id'] = 'cimc-v1'
         self.assertFalse(self.devices.contains(SPI0))
-        self.assertFalse(self.devices.contains(DAC0))
+        self.assertTrue(self.devices.contains(DAC0))
+        self.devices.write(DAC0, 1)
+        self.devices.write(DAC0 + 8, 2048)
+        self.assertAlmostEqual(self.devices.state()['dac']['voltage'], 2048 * 3.3 / 4095)
 
     def test_v2_adc_pc0_pc1_independent_inputs_and_trigger_configuration(self):
         adc = AdcDevice(self.sim)

@@ -10,6 +10,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'engine'))
 from simulator import Simulator
+from ethernet_peer import PROBE_TIMEOUT
 
 
 GUEST_IP = '192.168.10.2'
@@ -93,6 +94,16 @@ class EthernetFirmwareTests(unittest.TestCase):
                 self.assertEqual(self.mailbox(), READY_LINK_UP + (2 + index, 2 + index, 1, 1, index))
                 self.assertEqual(state['framesTx'], 2 + index)
                 self.assertEqual(state['framesRx'], 2 + index)
+
+    def test_missing_arp_reply_expires_after_virtual_time(self):
+        address = '192.168.10.254'
+        pending = self.command('eth_ping', ip=address)['ethernet']['results'][-1]
+        self.assertEqual(pending['status'], 'pending')
+        ticks = PROBE_TIMEOUT * self.sim.hclk_frequency()
+        self.sim.timing_ticks += ticks - 1
+        self.assertEqual(self.sim.ethernet_peer.state()['results'][-1]['status'], 'pending')
+        self.sim.timing_ticks += 1
+        self.assertEqual(self.sim.ethernet_peer.state()['results'][-1]['status'], 'timeout')
 
     def test_firmware_drops_invalid_network_data_and_rearms(self):
         _, state = self.probe('udp', port=5000, payload='datagram')

@@ -4,7 +4,6 @@ from collections import deque
 from dataclasses import dataclass
 from ipaddress import IPv4Address, IPv4Network
 import struct
-from time import monotonic
 
 
 PEER_IP = IPv4Address('192.168.10.1')
@@ -30,7 +29,8 @@ class Probe:
     id: int
     kind: str
     ip: IPv4Address
-    started: float
+    started_ticks: int
+    clock_hz: int
     port: int | None = None
     data: bytes = b''
     sent: bool = False
@@ -75,9 +75,8 @@ class EthernetPeer:
         return self.sequence
 
     def _expire(self):
-        now = monotonic()
         for probe in tuple(self.pending.values()):
-            if now - probe.started >= PROBE_TIMEOUT:
+            if self.sim.timing_ticks - probe.started_ticks >= PROBE_TIMEOUT * probe.clock_hz:
                 message = '等待固件回包超时' if probe.sent else '等待目标的 ARP 应答超时'
                 self._finish(probe, 'timeout', message)
 
@@ -86,7 +85,7 @@ class EthernetPeer:
         result = self.results[probe.id]
         result.update(status=status, message=message)
         if status == 'replied':
-            result['elapsedMs'] = round(1000 * (monotonic() - probe.started))
+            result['elapsedMs'] = round(1000 * (self.sim.timing_ticks - probe.started_ticks) / probe.clock_hz)
             if data is not None:
                 result['payload'] = data.decode('utf-8', errors='replace')
 
@@ -116,7 +115,9 @@ class EthernetPeer:
         if len(self.results) == 32:
             finished = next(key for key in self.results if key not in self.pending)
             del self.results[finished]
-        probe = Probe(self._next_id(), kind, ip, monotonic(), port, data)
+        # Firmware and the local peer share simulated time. Rendering or a slow
+        # host must not expire a request while the virtual board has not run.
+        probe = Probe(self._next_id(), kind, ip, self.sim.timing_ticks, self.sim.hclk_frequency(), port, data)
         self.pending[probe.id] = probe
         self.results[probe.id] = {'id': probe.id, 'kind': kind, 'ip': str(ip), 'port': port,
                                   'status': 'pending', 'message': '等待固件回包'}

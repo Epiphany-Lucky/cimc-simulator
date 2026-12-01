@@ -1,7 +1,9 @@
-"""GD32F470 DMA registers and direct USART receive transfers to SRAM."""
+"""GD32F470 DMA for USART receive and triggered DAC output."""
 
 from dataclasses import dataclass
 from itertools import islice
+
+from v2_devices import DAC0, DAC_HOLDING_OFFSETS
 
 
 DMA_BASE = 0x40026000
@@ -9,6 +11,7 @@ DMA_STRIDE = 0x400
 RCU_AHBRST = 0x40023810
 RCU_AHBEN = 0x40023830
 EN, CIRC, MINC = 1, 1 << 8, 1 << 10
+DIR, MEMORY_TO_PERIPHERAL = 3 << 6, 1 << 6
 DMAR = 1 << 6
 FE, DME, TE, HT, TC = (1 << bit for bit in (0, 2, 3, 4, 5))
 IRQ_NUMBERS = ((11, 12, 13, 14, 15, 16, 17, 47), (56, 57, 58, 59, 60, 68, 69, 70))
@@ -26,6 +29,8 @@ RX_ROUTES = {
     'UART7': ((0, 6, 5),),
 }
 ROUTE_UART = {route: uart for uart, routes in RX_ROUTES.items() for route in routes}
+# The STM32 name for this same channel is DMA1 Stream5 Channel7.
+DAC_ROUTE = (0, 5, 7)
 
 
 @dataclass
@@ -82,6 +87,7 @@ class DmaBank:
         # A buffered USART request can become serviceable after enabling a DMA clock.
         for uart in RX_ROUTES:
             self.service_rx(uart)
+        self.sim.v2_devices.service_dac_dma()
 
     def read(self, address):
         controller, offset = divmod(address - DMA_BASE, DMA_STRIDE)
@@ -143,19 +149,27 @@ class DmaBank:
             stream.control &= ~EN
             return
         request = (value >> 25) & 7
-        uart = ROUTE_UART.get((controller, index, request))
-        forbidden = (3 << 23) | (3 << 21) | (3 << 18) | (1 << 15) | (1 << 9) | (3 << 6) | (1 << 5)
+        route = (controller, index, request)
+        uart = ROUTE_UART.get(route)
+        dac = route == DAC_ROUTE and self.sim.v2_devices.dac_active()
+        forbidden = (3 << 23) | (3 << 21) | (3 << 18) | (1 << 15) | (1 << 9) | (1 << 5)
         peripheral_size = (value >> 11) & 3
         memory_size = (value >> 13) & 3
-        if (uart is None or stream.peripheral != self.uart[uart] + 4 or
-                value & forbidden or stream.fifo & 4 or peripheral_size != memory_size or peripheral_size == 3):
+        valid_route = (value & DIR == MEMORY_TO_PERIPHERAL and
+                       stream.peripheral - DAC0 in DAC_HOLDING_OFFSETS) if dac else (
+                           uart is not None and value & DIR == 0 and stream.peripheral == self.uart[uart] + 4)
+        if (not valid_route or value & forbidden or stream.fifo & 4 or
+                peripheral_size != memory_size or peripheral_size == 3):
             stream.control &= ~EN
-            self.sim.diagnose(f'DMA{controller} CH{index} 请求 {request} 的配置尚未实现，支持 USART 直接接收至 SRAM')
+            self.sim.diagnose(f'DMA{controller} CH{index} 请求 {request} 的配置尚未实现，支持 USART 至 SRAM 和 SRAM 至 DAC0 OUT0 的直接传输')
             return
         stream.remaining = stream.count
         stream.width = 1 << peripheral_size
         if not stream.count:
             stream.control &= ~EN
+            return
+        if dac:
+            self.sim.v2_devices.service_dac_dma()
             return
         for other_controller, other_index, other_request in RX_ROUTES[uart]:
             other = self.streams[other_controller][other_index]
@@ -164,6 +178,22 @@ class DmaBank:
                 self.sim.diagnose(f'{uart} DMA 接收请求同时启用了两个通道')
                 return
         self.service_rx(uart)
+
+    def transfer_dac(self):
+        controller, index, request = DAC_ROUTE
+        stream = self.streams[controller][index]
+        if (not self.sim.uc or not self._clocked(controller) or
+                not stream.control & EN or (stream.control >> 25) & 7 != request):
+            return False
+        if not self._check_buffer(controller, index, stream):
+            return False
+        before = stream.remaining
+        offset = (stream.count - before) * stream.width if stream.control & MINC else 0
+        payload = self.sim.uc.mem_read(stream.memory + offset, stream.width)
+        self.sim.v2_devices.write(stream.peripheral, int.from_bytes(payload, 'little'), stream.width)
+        self._complete_transfer(stream, before, 1)
+        self._refresh_irq(controller, index)
+        return True
 
     def service_rx(self, uart):
         base = self.uart[uart]
@@ -184,16 +214,22 @@ class DmaBank:
                 break
         self.sim._refresh_uart_irq(uart)
 
-    def _transfer_rx(self, controller, index, stream, queue):
+    def _check_buffer(self, controller, index, stream):
         width = stream.width
-        increment = bool(stream.control & MINC)
-        buffer_end = stream.memory + width * (stream.count if increment else 1)
+        buffer_end = stream.memory + width * (stream.count if stream.control & MINC else 1)
         if stream.memory % width or not self.sram_start <= stream.memory < buffer_end <= self.sram_end:
             stream.flags |= TE
             stream.control &= ~EN
             self._refresh_irq(controller, index)
-            self.sim.diagnose(f'DMA{controller} CH{index} 接收缓冲区越界或地址未对齐：0x{stream.memory:08X}', 'warning')
+            self.sim.diagnose(f'DMA{controller} CH{index} 缓冲区越界或地址未对齐：0x{stream.memory:08X}', 'warning')
+            return False
+        return True
+
+    def _transfer_rx(self, controller, index, stream, queue):
+        if not self._check_buffer(controller, index, stream):
             return
+        width = stream.width
+        increment = bool(stream.control & MINC)
 
         # A terminal send supplies a batch of bytes. Transfers are atomic with
         # respect to CPU execution and use the same SRAM as firmware loads.
@@ -213,13 +249,17 @@ class DmaBank:
             self.sim.uc.mem_write(stream.memory + offset, payload)
             for _ in range(length):
                 queue.popleft()
-            stream.remaining -= length
-            if stream.count > 1 and stream.remaining <= stream.count // 2 < before:
-                stream.flags |= HT
-            if not stream.remaining:
-                stream.flags |= TC
-                if stream.control & CIRC:
-                    stream.remaining = stream.count
-                else:
-                    stream.control &= ~EN
+            self._complete_transfer(stream, before, length)
         self._refresh_irq(controller, index)
+
+    @staticmethod
+    def _complete_transfer(stream, before, length):
+        stream.remaining -= length
+        if stream.count > 1 and stream.remaining <= stream.count // 2 < before:
+            stream.flags |= HT
+        if not stream.remaining:
+            stream.flags |= TC
+            if stream.control & CIRC:
+                stream.remaining = stream.count
+            else:
+                stream.control &= ~EN

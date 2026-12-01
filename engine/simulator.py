@@ -18,6 +18,7 @@ from unicorn import Uc, UcError, UC_ARCH_ARM, UC_MODE_THUMB, UC_MODE_MCLASS, UC_
 from unicorn.arm_const import *
 from adc import AdcDevice
 from spiflash import SpiFlashDevice
+from i2c_oled import I2cOled, RCC_APB1RSTR, I2C1_CLOCK
 from app_version import VERSION
 from firmware_images import parse_firmware, parse_image, assemble, prepare_set
 from fmc import InternalFlash
@@ -169,6 +170,7 @@ class Simulator:
         self.keys=[False]*len(self.board.get('keyMappings',[]))
         self.adc=AdcDevice(self)
         self.flash=SpiFlashDevice(self)
+        self.i2c_oled=I2cOled(self)
         self.fmc=InternalFlash(self)
         self.v2_devices=V2Devices(self)
         self.dma=DmaBank(self,UART,SRAM,SRAM_SIZE)
@@ -253,6 +255,7 @@ class Simulator:
         o=self.board.get('oled',{})
         self.oled=OLED(o.get('width',128),o.get('height',32))
         self.i2c={'active':False,'count':0,'value':0,'phase':'address','selected':False,'ack':False,'ack_clock':False,'control':0,'scl':1,'sda':1}
+        self.i2c_oled.reset()
         self.systick={'ctrl':0,'reload':0,'value':0,'flag':False,'pending':False}
         self.in_exception=False
         self.exception_stack=[]
@@ -622,6 +625,7 @@ class Simulator:
         if 0xE0042004<=a<=0xE004200C:return self.regs.get(a,0)
         if self.adc.contains(a):return self.adc.read(a)
         if self.flash.contains(a):return self.flash.read(a)
+        if self.i2c_oled.contains(a):return self.i2c_oled.read(a)
         if self.fmc.contains(a):return self.fmc.read(a)
         if self.v2_devices.contains(a):return self.v2_devices.read(a)
         if 0xE000E100<=a<0xE000E120 or 0xE000E180<=a<0xE000E1A0:
@@ -709,6 +713,7 @@ class Simulator:
                 raise ValueError('SDIO FIFO 要求字对齐 32 位访问')
             return self.sdio.write(a,v,size,byte_offset)
         if self.dma.contains(a):return self.dma.write(a,v,size,byte_offset)
+        if self.i2c_oled.contains(a):return self.i2c_oled.write(a,v,size,byte_offset)
         if self.timers.contains(a):return self.timers.write(a,v,size,byte_offset)
         if self.watchdogs.contains(a):return self.watchdogs.write(a,v,size,byte_offset)
         if a==0xE000ED0C:
@@ -806,7 +811,9 @@ class Simulator:
             self.watchdogs.notify_rcu_write(a,self.regs[a])
             self.adc.notify_rcu_write(a,v)
             self.v2_devices.notify_rcu_write(a,v)
-            if a==0x40023820 and v&(1<<14):self.flash.reset(controller_only=True)
+            if a==RCC_APB1RSTR:
+                if v&(1<<14):self.flash.reset(controller_only=True)
+                if v&I2C1_CLOCK:self.i2c_oled.reset()
             return
         if a in (0x40023C00,0x40007000,0x40007004):return
         if a==0xE000E010:self.systick['ctrl']=v&7;return
@@ -946,7 +953,8 @@ class Simulator:
     def _pending_irqs(self,mask=-1):
         ethernet_bit=mask&(1<<ETHERNET_IRQ)
         ethernet_irq=ethernet_bit if ethernet_bit and self.ethernet.irq_pending() else 0
-        return (self.nvic_pending|self.uart_irqs|self.timer_irqs|self.watchdog_irqs|self.dma.irqs|ethernet_irq)&mask
+        return (self.nvic_pending|self.uart_irqs|self.timer_irqs|self.watchdog_irqs
+                |self.dma.irqs|self.v2_devices.dac_irq|ethernet_irq)&mask
 
     def _refresh_uart_irq(self, uart):
         bit=1<<UART_IRQ[uart]
@@ -1465,4 +1473,4 @@ class Simulator:
                                        for channel,frame in serial_parameters.items()},
             }
             ethernet=self.ethernet_peer.state() if self.board['id']=='cimc-v2' else None
-            return {'status':self.status,'firmware':self.firmware,'firmwares':[im.metadata() for im in self.program.images] if self.program else [],'bootAddress':f'0x{self.program.boot_address:08X}' if self.program else None,'currentVectorAddress':f"0x{self.regs.get(0xE000ED08,0):08X}" if self.uc else None,'cpu':{'pc':f'0x{pc:08X}','sp':f'0x{sp:08X}','instructions':self.instructions,'model':'Cortex-M4 / Unicorn 2.1.4'},'board':self.board,'leds':leds,'keys':list(self.keys),'oled':{'width':self.oled.width,'height':self.oled.height,'pixels':self.oled.pixels() if oled_visible else [0]*(self.oled.width*self.oled.height),'on':oled_visible},'wires':list(self.wires),'managedWires':self.managed_wires(),'serialMode':self.serial_mode,**serial_state,'adc':self.adc.state(),'flash':self.flash.state(),'sdCard':self.sdio.state(),'ethernet':ethernet,'internalFlash':self.fmc.state(),'analog':self.v2_devices.state(),'timers':self.timers.state(),'watchdogs':self.watchdogs.state(),'systick':{**self.systick,'inputClockHz':self.hclk_frequency()//(1 if self.systick['ctrl']&4 else 8)},'clock':{'hclkHz':self.hclk_frequency(),'apb1Hz':self.hclk_frequency()//self.apb_clock_ratio()[1],'apb2Hz':self.hclk_frequency()//self.apb_clock_ratio(True)[1],'ticks':self.timing_ticks,'crystalHz':25000000},'serial':list(self.logs),'diagnostics':list(self.diagnostics),'engine':{'version':VERSION,'mode':'functional','cycleAccurate':False,'clockTicksPerInstruction':self.board.get('clockTicksPerInstruction',1),'supported':('TIMER0–13, FWDGT/WWDGT, GPIO, USART RX/IDLE IRQ + RX DMA, GPIO I2C OLED, SDIO polling, SysTick, internal Flash, ADC PC0/PC1/PC2, DAC PA4, SPI0 GD25Q40E, RMII Ethernet' if self.board['id']=='cimc-v2' else 'TIMER0–13, FWDGT/WWDGT, GPIO, USART RX/IDLE IRQ + RX DMA, GPIO I2C OLED, SDIO polling, basic SysTick, software ADC, SPI1 GD25Q40E')}}
+            return {'status':self.status,'firmware':self.firmware,'firmwares':[im.metadata() for im in self.program.images] if self.program else [],'bootAddress':f'0x{self.program.boot_address:08X}' if self.program else None,'currentVectorAddress':f"0x{self.regs.get(0xE000ED08,0):08X}" if self.uc else None,'cpu':{'pc':f'0x{pc:08X}','sp':f'0x{sp:08X}','instructions':self.instructions,'model':'Cortex-M4 / Unicorn 2.1.4'},'board':self.board,'leds':leds,'keys':list(self.keys),'oled':{'width':self.oled.width,'height':self.oled.height,'pixels':self.oled.pixels() if oled_visible else [0]*(self.oled.width*self.oled.height),'on':oled_visible},'wires':list(self.wires),'managedWires':self.managed_wires(),'serialMode':self.serial_mode,**serial_state,'adc':self.adc.state(),'flash':self.flash.state(),'sdCard':self.sdio.state(),'ethernet':ethernet,'internalFlash':self.fmc.state(),'analog':self.v2_devices.state(),'timers':self.timers.state(),'watchdogs':self.watchdogs.state(),'systick':{**self.systick,'inputClockHz':self.hclk_frequency()//(1 if self.systick['ctrl']&4 else 8)},'clock':{'hclkHz':self.hclk_frequency(),'apb1Hz':self.hclk_frequency()//self.apb_clock_ratio()[1],'apb2Hz':self.hclk_frequency()//self.apb_clock_ratio(True)[1],'ticks':self.timing_ticks,'crystalHz':25000000},'serial':list(self.logs),'diagnostics':list(self.diagnostics),'engine':{'version':VERSION,'mode':'functional','cycleAccurate':False,'clockTicksPerInstruction':self.board.get('clockTicksPerInstruction',1),'supported':('TIMER0–13, FWDGT/WWDGT, GPIO, USART RX/IDLE IRQ + RX DMA, GPIO/I2C1 OLED, SDIO polling, SysTick, internal Flash, ADC PC0/PC1/PC2, TIM6/DAC PA4 DMA, SPI0 GD25Q40E, RMII Ethernet' if self.board['id']=='cimc-v2' else 'TIMER0–13, FWDGT/WWDGT, GPIO, USART RX/IDLE IRQ + RX DMA, GPIO/I2C1 OLED, SDIO polling, basic SysTick, software ADC, TIM6/DAC PA4 DMA, SPI1 GD25Q40E')}}

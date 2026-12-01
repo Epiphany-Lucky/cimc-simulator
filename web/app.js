@@ -165,7 +165,7 @@
     renderOled(next.oled);
     renderAdc(next.adc);
     renderFlash(next.flash);
-    renderV2Devices(next);
+    renderAnalogDevices(next);
     if (['rs485','rs232'].includes(next.serialMode)) $('serial-mode').value = next.serialMode;
     renderWires(next.wires || []);
     renderSerial();
@@ -350,20 +350,19 @@
     updateEnabled();
   }
 
-  function renderV2Devices(next) {
-    if (board?.id !== 'cimc-v2') return;
-    const voltage = next.adc?.inputVoltages?.['11'] ?? 1.65;
-    if (document.activeElement !== $('adc1-slider')) $('adc1-slider').value = voltage;
-    const pc1 = next.adc?.channelValues?.['11'];
-    $('adc1-voltage').value = `${Number(voltage).toFixed(3)} V${pc1 === null || pc1 === undefined ? '' : ` · ${pc1} / ${2 ** (next.adc?.channelBits?.['11'] || 12) - 1}`}`;
-    const devices = next.analog || {};
-    const dac = devices.dac, outputPin = document.querySelector('[data-pin="PA4"]');
+  function renderAnalogDevices(next) {
+    const dac = next.analog?.dac, outputPin = document.querySelector('[data-pin="PA4"]');
     if (outputPin && dac) {
       const label = board.pins.find(pin => pin.id === 'PA4')?.label || 'PA4';
       outputPin.title = dac.enabled && dac.voltage !== null
         ? `${label} · DAC0 ${dac.value} / 4095 · ${Number(dac.voltage).toFixed(3)} V`
         : `${label} · DAC0 待固件启用`;
     }
+    if (board?.id !== 'cimc-v2') return;
+    const voltage = next.adc?.inputVoltages?.['11'] ?? 1.65;
+    if (document.activeElement !== $('adc1-slider')) $('adc1-slider').value = voltage;
+    const pc1 = next.adc?.channelValues?.['11'];
+    $('adc1-voltage').value = `${Number(voltage).toFixed(3)} V${pc1 === null || pc1 === undefined ? '' : ` · ${pc1} / ${2 ** (next.adc?.channelBits?.['11'] || 12) - 1}`}`;
     const flash = next.internalFlash;
     if (flash) $('internal-flash-state').textContent = `内部 Flash · 写入 ${flash.programCount ?? flash.writes ?? 0} · 擦除 ${flash.eraseCount ?? flash.erases ?? 0}`;
   }
@@ -657,7 +656,7 @@
         const target = result.port ? `${result.ip}:${result.port}` : result.ip;
         const label = result.kind === 'ping' ? 'Ping' : 'UDP';
         const message = result.message || resultLabels[result.status] || result.status;
-        const elapsed = Number.isFinite(result.elapsedMs) ? ` · ${result.elapsedMs} ms` : '';
+        const elapsed = Number.isFinite(result.elapsedMs) ? ` · 仿真 ${result.elapsedMs} ms` : '';
         row.append(node('strong', '', `${label} · ${target}`), node('span', '', message + elapsed));
         if (result.status === 'replied' && typeof result.payload === 'string') {
           row.append(node('code', '', result.payload || '空数据（0 字节）'));
