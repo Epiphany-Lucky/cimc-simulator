@@ -13,6 +13,9 @@ class I2cOledTests(unittest.TestCase):
     def setUp(self):
         self.sim = Simulator(ROOT, board_id='cimc-v1')
         self.sim.close()
+        self.configure_master()
+
+    def configure_master(self):
         self.sim._write(RCC_APB1ENR, I2C1_CLOCK)
         self.sim._write(0x40023830, 2)
         self.sim._write(GPIO['PB'], (2 << 16) | (2 << 18))
@@ -48,6 +51,14 @@ class I2cOledTests(unittest.TestCase):
         self.send(0x40, 0x81)
         self.assertEqual(self.sim.oled.ram[0], 0x81)
         self.assertEqual(self.read(CR1), PE)
+
+    def test_v2_header_aliases_reach_the_same_schematic_nets(self):
+        self.sim.select_board('cimc-v2')
+        self.configure_master()
+        self.send(0, 0xAF)
+        self.send(0x40, 0x81)
+        self.assertTrue(self.sim.oled.on)
+        self.assertEqual(self.sim.oled.ram[0], 0x81)
 
     def test_bad_address_unrouted_pin_and_peripheral_reset(self):
         self.start(0x7A)

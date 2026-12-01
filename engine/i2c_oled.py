@@ -104,9 +104,10 @@ class I2cOled:
         self.regs[SR1] = TXE | BTF
 
     def panel_connected(self, panel):
-        nets = {panel['scl'], panel['sda']}
-        pins = (('PB8', panel['scl']), ('PB9', panel['sda']))
+        scl = self.sim._pin_net(panel['scl'])
+        sda = self.sim._pin_net(panel['sda'])
+        pins = (('PB8', scl), ('PB9', sda))
         return (self.sim._oled_powered()
                 and self.sim.regs.get(0x40023830, 0) & 2
                 and self.sim.gpio_state['PB']['otype'] & 0x300 == 0x300
-                and self.sim._fixed_af_path(pins, nets, 4))
+                and self.sim._fixed_af_path(pins, {scl, sda}, 4))
