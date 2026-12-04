@@ -1,5 +1,5 @@
 param(
-    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '0.10.2',
+    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '0.10.3',
     [string]$PackageDirectory,
     [string]$OutputDirectory,
     [ValidatePattern('^[A-Za-z0-9-]{1,48}$')][string]$TestId

@@ -49,3 +49,4 @@
 | V2 虚拟以太网 | 新增并复用 ARM 内核 | engine/ethernet.py, engine/ethernet_peer.py, engine/simulator.py, web/app.js | 按固定 RMII 连接驱动 LAN8720A，使用 MAC DMA 访问 SRAM，复用 NVIC 与工作台命令。虚拟电脑在内核内提供 ARP、Ping、UDP 探测 |
 | 硬件 I2C1 OLED 写入 | 扩展 | engine/i2c_oled.py, engine/simulator.py, tests/test_i2c_oled.py | 复用 OLED 控制器和接线检查，覆盖 PB8/PB9 上 7 位主发送轮询及地址确认 |
 | V1/V2 DAC 循环 DMA | 扩展 | engine/v2_devices.py, engine/timers.py, engine/dma.py, tests/test_timer_triggers.py | 复用 TRGO、DMA 流、真实 SRAM 与 NVIC，DAC0 PA4 支持半字循环搬运及欠载标志 |
+| 工作台请求排队 | 修复 | engine/simulator.py, tests/test_simulator_lock.py | 用可重入 FIFO 锁序列化机器状态。既有 CPU 运行片段结束后按顺序交接，请求可以取得实时结果 |

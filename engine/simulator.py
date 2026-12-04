@@ -144,10 +144,45 @@ class OLED:
         return result
 
 
+class _SimulationLock:
+    """Serialize simulator access without letting a new CPU slice overtake a waiter."""
+
+    def __init__(self):
+        self._condition = threading.Condition(threading.Lock())
+        self._waiters = deque()
+        self._owner = None
+        self._depth = 0
+
+    def __enter__(self):
+        thread = threading.get_ident()
+        with self._condition:
+            if self._owner != thread:
+                self._waiters.append(thread)
+                try:
+                    self._condition.wait_for(
+                        lambda: self._owner is None and self._waiters[0] == thread
+                    )
+                except BaseException:
+                    self._waiters.remove(thread)
+                    self._condition.notify_all()
+                    raise
+                self._waiters.popleft()
+                self._owner = thread
+            self._depth += 1
+        return self
+
+    def __exit__(self, *_):
+        with self._condition:
+            self._depth -= 1
+            if self._depth == 0:
+                self._owner = None
+                self._condition.notify_all()
+
+
 class Simulator:
     def __init__(self, root: Path, board_id='cimc-v1'):
         self.root=Path(root)
-        self.lock=threading.RLock()
+        self.lock=_SimulationLock()
         self.status='idle'
         self.firmware=None
         self.uc=None
@@ -1081,9 +1116,8 @@ class Simulator:
             started=time.monotonic()
             with self.lock:
                 if self.status=='running':self.run_chunk(max_duration=0.012)
-            # Exception entry/return do not each incur a host sleep. Only the
-            # unused part of the overall service period is idle; sleep(0) still
-            # yields after an overrun so UI requests can acquire the lock.
+            # Keep the existing firmware budget and service period. Lock
+            # ordering gives requests that are already waiting the next turn.
             time.sleep(max(0,0.012-(time.monotonic()-started)))
 
     def _pin_net(self,pin):
