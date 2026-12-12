@@ -50,3 +50,4 @@
 | 硬件 I2C1 OLED 写入 | 扩展 | engine/i2c_oled.py, engine/simulator.py, tests/test_i2c_oled.py | 复用 OLED 控制器和接线检查，覆盖 PB8/PB9 上 7 位主发送轮询及地址确认 |
 | V1/V2 DAC 循环 DMA | 扩展 | engine/v2_devices.py, engine/timers.py, engine/dma.py, tests/test_timer_triggers.py | 复用 TRGO、DMA 流、真实 SRAM 与 NVIC，DAC0 PA4 支持半字循环搬运及欠载标志 |
 | 工作台请求排队 | 修复 | engine/simulator.py, tests/test_simulator_lock.py | 用可重入 FIFO 锁序列化机器状态。既有 CPU 运行片段结束后按顺序交接，请求可以取得实时结果 |
+| 串口报文收发 | 扩展 | web/serial-composer.js, web/serial-protocols.js, web/app.js | 校赛明文、AA55 和 Modbus RTU 共用现有串口命令与真实 UART。按方向和长度解析原始日志，收发 CRC 使用各自的字节顺序。 |

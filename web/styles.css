@@ -252,6 +252,20 @@ body.firmware-set-open{overflow:hidden}
 .serial-settings-strip svg{width:13px;height:13px}
 #serial-settings-summary{margin:0;color:#626c7a;font-size:11px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 #serial-settings-summary[data-state="mismatch"]{color:#93531d;font-weight:600}
+.serial-protocol-select{display:flex;align-items:center;gap:6px;color:#626c7a;font-size:11px}
+.serial-protocol-select select,.serial-protocol-fields select,.serial-protocol-fields input:not([type="checkbox"]){min-width:0;border:1px solid #dce3ed;border-radius:7px;background:#fff;padding:5px 8px;color:#42576c;font:11px var(--font)}
+.serial-protocol-select select{min-height:28px}
+.serial-compose{flex-wrap:wrap}
+.serial-protocol-fields{flex:0 0 100%;display:flex;align-items:flex-end;flex-wrap:wrap;gap:10px;padding:5px 4px 0}
+.serial-protocol-fields label{display:flex;flex:1 1 112px;flex-direction:column;gap:4px;min-width:0;color:#626c7a;font-size:11px}
+.serial-protocol-fields select,.serial-protocol-fields input:not([type="checkbox"]){width:100%;min-height:32px}
+.serial-protocol-fields .serial-protocol-values{flex:2 1 170px}
+.serial-protocol-fields .serial-protocol-toggle{flex:0 0 auto;flex-direction:row;align-items:center;gap:5px;min-height:32px}
+.serial-protocol-toggle input{accent-color:var(--blue);margin:0}
+.serial-protocol-preview{flex:1 1 140px;min-width:0;padding:2px 4px;color:#626c7a;font-size:10px}
+.serial-protocol-preview output{display:block;max-height:85px;overflow:auto;overflow-wrap:anywhere;font:11px/1.5 var(--mono);color:#33465a}
+#serial-protocol-frame[data-error="true"]{color:#93531d;font-family:var(--font)}
+.log-protocol-summary{display:block;margin-top:3px;color:#48647e;font-family:var(--font);white-space:normal;overflow-wrap:anywhere}
 .serial-settings-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:14px}
 .serial-settings-heading h2{margin:0}
 .serial-settings-heading p{font-size:11px;color:#6f7886;margin-top:5px}
@@ -260,4 +274,8 @@ body.firmware-set-open{overflow:hidden}
 .serial-settings-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;min-width:0;padding:0;margin:14px 0 0;border:0}
 #serial-baud-custom-field{grid-column:1/-1}
 .serial-settings-dialog #serial-settings-error{margin-top:14px;border-radius:7px;background:#fff4eb;color:#93531d;padding:8px 10px;overflow-wrap:anywhere}
-@media(max-width:760px){.serial-settings-strip{padding-right:15px;padding-left:15px}}
+@media(max-width:760px){
+ .serial-settings-strip{padding-right:15px;padding-left:15px}
+ #serial-settings-summary{flex-basis:100%}
+ .serial-protocol-fields{gap:8px}
+}

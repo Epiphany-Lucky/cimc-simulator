@@ -6,6 +6,8 @@
   <meta name="theme-color" content="#f5f5f7">
   <title>CIMC Studio · 嵌入式仿真工作台</title>
   <link rel="stylesheet" href="styles.css">
+  <script src="serial-protocols.js" defer></script>
+  <script src="serial-composer.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
@@ -35,7 +37,7 @@
   </defs></svg>
 
   <header class="topbar">
-    <a class="brand" href="#workbench" aria-label="CIMC Studio 首页"><span class="brand-mark"><svg><use href="#i-chip"/></svg></span><span>CIMC <strong>Studio</strong></span><span class="version">Preview 0.10.3</span></a>
+    <a class="brand" href="#workbench" aria-label="CIMC Studio 首页"><span class="brand-mark"><svg><use href="#i-chip"/></svg></span><span>CIMC <strong>Studio</strong></span><span class="version">Preview 0.11.0</span></a>
     <div class="topbar-right"><span class="local-badge"><span></span>本地 · 纯仿真</span><button class="text-button" id="exit-app-button" hidden title="停止仿真并退出本次应用会话"><svg><use href="#i-close"/></svg>退出应用</button><button class="text-button" id="help-button"><svg><use href="#i-book"/></svg>使用指南</button><button class="avatar" id="about-button" aria-label="关于 CIMC Studio">C</button></div>
   </header>
 
@@ -147,6 +149,13 @@
         <div class="channel-note" id="channel-note" hidden></div>
         <div class="serial-settings-strip">
           <button type="button" class="button secondary" id="serial-settings-open" aria-haspopup="dialog" aria-controls="serial-settings-dialog" disabled><svg aria-hidden="true"><use href="#i-settings"/></svg>串口参数</button>
+          <label class="serial-protocol-select" for="serial-protocol">串口协议
+            <select id="serial-protocol">
+              <option value="raw">原始收发</option>
+              <option value="custom">自定义协议</option>
+              <option value="modbus">Modbus RTU</option>
+            </select>
+          </label>
           <p id="serial-settings-summary" role="status">等待仿真内核连接</p>
         </div>
         <div class="v2-protocol" id="v2-protocol" hidden>
@@ -157,7 +166,63 @@
           <input id="serial-bin-file" type="file" accept=".bin" hidden>
         </div>
         <div class="terminal" id="terminal" aria-label="串口收发记录" tabindex="0"><div class="empty-state"><span class="empty-icon"><svg><use href="#i-terminal"/></svg></span><p>等待第一条消息</p><span>运行固件后，在这里与开发板对话。</span></div></div>
-        <form class="serial-compose" id="serial-form"><label class="format-select-label"><select id="serial-format" aria-label="发送格式"><option value="ascii">ASCII</option><option value="hex">HEX</option></select></label><input id="serial-input" autocomplete="off" spellcheck="false" placeholder="输入消息，按 Enter 发送…" aria-label="串口发送内容"><label class="newline-label" title="ASCII 消息结尾添加换行"><input id="serial-newline" type="checkbox" checked><span>换行</span></label><button class="button primary send-button" type="submit" id="serial-send" data-firmware>发送<svg><use href="#i-arrow"/></svg></button></form>
+        <form class="serial-compose" id="serial-form">
+          <label class="format-select-label" id="serial-raw-format"><select id="serial-format" aria-label="发送格式"><option value="ascii">ASCII</option><option value="hex">HEX</option></select></label>
+          <input id="serial-input" autocomplete="off" spellcheck="false" placeholder="输入消息，按 Enter 发送…" aria-label="串口发送内容">
+          <label class="newline-label" id="serial-raw-newline" title="ASCII 消息结尾添加换行"><input id="serial-newline" type="checkbox" checked><span>换行</span></label>
+          <div class="serial-protocol-fields" id="serial-custom-fields" role="group" aria-label="自定义协议字段" hidden>
+            <label for="serial-custom-mode">传输格式
+              <select id="serial-custom-mode"><option value="binary">校赛报文</option><option value="text">明文</option></select>
+            </label>
+            <label id="serial-custom-device-field" for="serial-custom-device">设备 ID（HEX）
+              <input id="serial-custom-device" autocomplete="off" spellcheck="false" value="FFFF">
+            </label>
+            <label id="serial-custom-function-field" for="serial-custom-function">命令
+              <select id="serial-custom-function">
+                <option value="41">41 读取设备 ID</option><option value="01">01 修改设备 ID</option>
+                <option value="03">03 设置 RTC 时间</option><option value="43">43 读取 RTC 时间</option>
+                <option value="04">04 设置变比</option><option value="44">44 读取变比</option>
+                <option value="05">05 设置阈值</option><option value="45">45 读取阈值</option>
+                <option value="10">10 设置波特率</option><option value="raw">自填命令</option>
+              </select>
+            </label>
+            <label id="serial-custom-code-field" for="serial-custom-code" hidden>报文类型（HEX）
+              <input id="serial-custom-code" autocomplete="off" spellcheck="false" placeholder="例如 20">
+            </label>
+            <label class="serial-protocol-values" id="serial-custom-values-field" for="serial-custom-values" hidden>
+              <span id="serial-custom-values-label">参数</span>
+              <input id="serial-custom-values" autocomplete="off" spellcheck="false">
+            </label>
+            <label class="serial-protocol-toggle" id="serial-custom-crlf-field" for="serial-custom-crlf" hidden>
+              <input id="serial-custom-crlf" type="checkbox"><span>附加 CRLF</span>
+            </label>
+          </div>
+          <div class="serial-protocol-fields" id="serial-modbus-fields" role="group" aria-label="Modbus RTU 请求字段" hidden>
+            <label for="serial-modbus-unit">从站地址
+              <input id="serial-modbus-unit" autocomplete="off" spellcheck="false" inputmode="numeric" value="1">
+            </label>
+            <label for="serial-modbus-function">功能码
+              <select id="serial-modbus-function">
+                <option value="01">01 读线圈</option><option value="02">02 读离散输入</option>
+                <option value="03" selected>03 读保持寄存器</option><option value="04">04 读输入寄存器</option>
+                <option value="05">05 写单个线圈</option><option value="06">06 写单个寄存器</option>
+                <option value="0F">0F 写多个线圈</option><option value="10">10 写多个寄存器</option>
+              </select>
+            </label>
+            <label for="serial-modbus-address">起始地址（从 0 开始）
+              <input id="serial-modbus-address" autocomplete="off" spellcheck="false" value="0">
+            </label>
+            <label class="serial-protocol-values" for="serial-modbus-values">
+              <span id="serial-modbus-values-label">读取数量</span>
+              <input id="serial-modbus-values" autocomplete="off" spellcheck="false" value="1">
+            </label>
+          </div>
+          <div class="serial-protocol-preview" id="serial-protocol-preview" hidden>
+            <label for="serial-protocol-frame">发送字节（HEX）</label>
+            <output id="serial-protocol-frame" aria-live="off"></output>
+          </div>
+          <button class="button primary send-button" type="submit" id="serial-send" data-firmware>发送<svg aria-hidden="true"><use href="#i-arrow"/></svg></button>
+        </form>
       </div>
       <div class="panel" id="panel-wires" role="tabpanel" hidden><div class="wires-toolbar"><p>工程保存固件、启动设置和用户接线。</p><div><button class="text-button" id="import-project"><svg><use href="#i-upload"/></svg>打开工程</button><button class="text-button" id="save-project" data-engine><svg><use href="#i-download"/></svg>保存工程</button></div></div><div id="wire-list" class="wire-list"></div></div>
       <div class="panel" id="panel-timers" role="tabpanel" hidden>
@@ -261,7 +326,7 @@
       <label class="theme-choice"><input type="radio" name="theme-color" value="rose"><span class="theme-swatch theme-rose" aria-hidden="true"></span><span>玫红</span></label>
       <label class="theme-choice"><input type="radio" name="theme-color" value="amber"><span class="theme-swatch theme-amber" aria-hidden="true"></span><span>琥珀</span></label>
     </div></fieldset>
-    <section class="update-card" aria-label="软件更新"><div class="update-heading"><strong id="update-current">当前版本 0.10.3</strong><button class="button secondary" id="check-updates">检查更新</button></div><p id="update-status" role="status">更新来自本项目的 GitHub 发行版。</p><div id="update-downloads" class="update-downloads" hidden></div><div id="update-actions" hidden><progress id="update-progress" max="100" value="0" aria-label="更新下载进度"></progress><p id="update-install-status" role="status"></p><button id="download-update" class="button primary">下载更新</button><button id="install-update" class="button primary" hidden>安装并重启</button><button id="update-save-project" class="text-button">保存当前工程</button></div><p class="update-note">在此下载并校验更新，保存工程后点击安装。Linux 系统安装会请求系统授权。</p></section>
+    <section class="update-card" aria-label="软件更新"><div class="update-heading"><strong id="update-current">当前版本 0.11.0</strong><button class="button secondary" id="check-updates">检查更新</button></div><p id="update-status" role="status">更新来自本项目的 GitHub 发行版。</p><div id="update-downloads" class="update-downloads" hidden></div><div id="update-actions" hidden><progress id="update-progress" max="100" value="0" aria-label="更新下载进度"></progress><p id="update-install-status" role="status"></p><button id="download-update" class="button primary">下载更新</button><button id="install-update" class="button primary" hidden>安装并重启</button><button id="update-save-project" class="text-button">保存当前工程</button></div><p class="update-note">在此下载并校验更新，保存工程后点击安装。Linux 系统安装会请求系统授权。</p></section>
     <button class="button primary full-width" data-close>完成</button></dialog>
 
   <dialog id="info-dialog" class="dialog"><div class="dialog-heading"><span class="eyebrow" id="info-eyebrow">BOARD PROFILE</span><button class="icon-button" data-close aria-label="关闭详情"><svg><use href="#i-close"/></svg></button></div><h2 id="info-title">开发板信息</h2><div id="info-content" class="info-content"></div><button class="button primary full-width" data-close>知道了</button></dialog>

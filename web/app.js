@@ -181,7 +181,7 @@
     const v2Notes = {
       ch340: 'H12 · CH340 接 USART0 PA9/PA10，使用 1–3、2–4 跳帽。',
       ttl: 'H11 · TTL 接 USART2 PD8/PD9，使用 1–3、2–4 跳帽。',
-      rs485: 'H10 · RS485 接 USART1 PD5/PD6，PE8 控制方向。跳帽可拆接，协议发送 ASCII 十六进制帧，升级 BIN 按原始字节发送。',
+      rs485: 'H10 · RS485 接 USART1 PD5/PD6，PE8 控制方向。V2 升级命令发送 ASCII 十六进制帧，BIN 按原始字节发送。',
       rs232: 'H10 · RS232 与 RS485 共用 USART1，使用 3–5、4–6 跳帽。'
     };
     const message = board?.id === 'cimc-v2' ? v2Notes[channel] || '' : channel.startsWith('rs') ? `H6 当前选择 ${(state?.serialMode || 'rs485').toUpperCase()}。RS232 / RS485 共用 USART1；通过右侧接口选择切换，页签只切换终端视图。` : channel === 'ch340' ? 'H7 · CH340 固定连接 USART0，无需手动接线。' : 'CN1 · USART2：PB10 TX / PB11 RX，TTL 调试通道。';
@@ -298,7 +298,7 @@
     $('spi-flash-card').hidden = false;
     document.querySelector('#spi-flash-card .flash-foot').textContent = v2 ? '原图固定 SPI0 · PB3–PB5 · PA15 CS' : '板载固定连接 · PB12–PB15';
     $('v2-devices').hidden = !v2;
-    $('v2-protocol').hidden = !v2;
+    $('v2-protocol').hidden = !v2 || $('serial-protocol').value !== 'raw';
     document.querySelector('label[for="adc-slider"] span').textContent = 'VR1 · PC0';
     $('keys').closest('.key-group').hidden = profile.keys?.length === 0;
     $('serial-mode').closest('label').hidden = false;
@@ -766,6 +766,12 @@
     });
   }
 
+  function terminalRows(entries, finalizeOpen = false) {
+    const mode = CimcSerialComposer.logMode();
+    if (mode === 'custom' || mode === 'modbus') return CimcSerialProtocols.decodeEntries(entries, mode);
+    return serialLogRows(entries, finalizeOpen);
+  }
+
   function renderSerial(force = false) {
     const entries = serialEntries().slice(-350);
     const signature = JSON.stringify(entries);
@@ -774,11 +780,14 @@
     const terminal = $('terminal'); const oldTop = terminal.scrollTop;
     terminal.replaceChildren();
     if (!entries.length) terminal.append(empty('terminal','等待第一条消息','运行固件后，在这里与开发板对话。'));
-    serialLogRows(entries).forEach(entry => {
+    const mode = CimcSerialComposer.logMode();
+    const showHex = mode === 'raw' ? $('serial-format').value === 'hex' : mode !== 'text';
+    terminalRows(entries).forEach(entry => {
       const direction = (entry.direction || 'rx').toLowerCase();
       const row = node('div','log-line');
-      const content = $('serial-format').value === 'hex' ? entry.hex || entry.text || '' : entry.text ?? entry.hex ?? '';
-      row.append(node('span','log-time',logTime(entry.time)),node('span',`log-direction ${direction === 'tx' ? 'tx' : ''}`,direction.toUpperCase()),node('span','log-content',content));
+      const content = node('span', 'log-content', showHex ? entry.hex || entry.text || '' : entry.text ?? entry.hex ?? '');
+      if (entry.summary) content.append(node('span', 'log-protocol-summary', entry.summary));
+      row.append(node('span','log-time',logTime(entry.time)),node('span',`log-direction ${direction === 'tx' ? 'tx' : ''}`,direction.toUpperCase()),content);
       terminal.append(row);
     });
     terminal.scrollTop = $('auto-scroll').checked ? terminal.scrollHeight : oldTop;
@@ -1036,14 +1045,28 @@
   });
 
   $('serial-form').addEventListener('submit', async event => {
-    event.preventDefault(); const value = $('serial-input').value;
+    event.preventDefault();
+    if ($('serial-send').disabled) return;
     if (!channelMapping(channel)) { toast('此通道固定映射待 V1 原理图核验，暂时无法发送。',true); return; }
+    const mode = CimcSerialComposer.logMode();
+    if (mode !== 'raw') {
+      const parameters = state?.serialSettings?.[channel] || state?.serialParameters?.[channel];
+      if (mode !== 'text' && parameters?.dataBits === 7) {
+        toast('二进制报文需要 8 位数据位，请核对串口参数和固件配置。', true);
+        return;
+      }
+      let bytes;
+      try { bytes = CimcSerialComposer.bytes(); }
+      catch (error) { toast(error.message, true); return; }
+      await command('serial', { channel, data: toBase64(bytes) });
+      return;
+    }
+    const value = $('serial-input').value;
     if (!value) { $('serial-input').focus(); return; }
     let bytes;
     if ($('serial-format').value === 'hex') {
-      const compact = value.replace(/\s/g,'');
-      if (!/^(?:[0-9a-f]{2})+$/i.test(compact)) { toast('HEX 格式应为完整字节，例如 48 65 6C 6C 6F。',true); return; }
-      bytes = Uint8Array.from(compact.match(/../g), x => parseInt(x,16));
+      try { bytes = CimcSerialProtocols.parseHex(value); }
+      catch (error) { toast(error.message, true); return; }
     } else bytes = new TextEncoder().encode(value + ($('serial-newline').checked ? '\r\n' : ''));
     if (bytes.length > 65536) { toast('单次消息不能超过 64 KB。',true); return; }
     const result = await command('serial', { channel, data:toBase64(bytes) });
@@ -1150,11 +1173,7 @@
     const id = Number($('v2-device-id').value), value = parseInt($('v2-command').value, 16);
     if (!Number.isInteger(id) || id < 1 || id > 65535) { toast('设备 ID 须为 1–65535。', true); return; }
     const bytes = [0xA5, 0xB6, id >> 8, id & 255, 1, value >> 8, value & 255, 0, 2];
-    let crc = 0xFFFF;
-    for (const byte of bytes) {
-      crc ^= byte;
-      for (let bit = 0; bit < 8; bit++) crc = crc & 1 ? (crc >> 1) ^ 0xA001 : crc >> 1;
-    }
+    const crc = CimcSerialProtocols.crc16(bytes);
     bytes.push(crc >> 8, crc & 255, 0xB6, 0xA5);
     const frame = bytes.map(byte => byte.toString(16).padStart(2, '0')).join('').toUpperCase();
     await command('serial', { channel: 'rs485', data: toBase64(new TextEncoder().encode(frame)) });
@@ -1275,7 +1294,12 @@
       saveFile(`cimc-diagnostics-${stamp()}.json`, JSON.stringify(state?.diagnostics || [], null, 2));
       return;
     }
-    const lines = serialLogRows(state?.serial || [], true).map(e => `[${logTime(e.time)}] [${e.channel}] [${e.direction}] ${e.text ?? e.hex ?? ''}`);
+    const structured = $('serial-protocol').value !== 'raw';
+    const rows = terminalRows(structured ? serialEntries() : state?.serial || [], true);
+    const lines = rows.map(e => {
+      const content = e.summary ? `${e.hex} · ${e.summary}` : e.text ?? e.hex ?? '';
+      return `[${logTime(e.time)}] [${e.channel}] [${e.direction}] ${content}`;
+    });
     saveFile(`cimc-serial-${stamp()}.txt`, lines.join('\n'), 'text/plain;charset=utf-8');
     toast('串口日志已导出。');
   });
@@ -1432,6 +1456,10 @@
   document.addEventListener('dragleave',e=>{if(e.dataTransfer?.types.includes('Files')){dragDepth=Math.max(0,dragDepth-1);if(!dragDepth)$('drop-cover').classList.remove('active');}});
   document.addEventListener('drop',e=>{e.preventDefault();dragDepth=0;$('drop-cover').classList.remove('active');const files=e.dataTransfer?.files;if(!files?.length)return;if($('firmware-set-dialog').open){addFirmwareFiles(files);return;}if(document.querySelector('dialog[open]'))return;if(files.length>1){openFirmwareSet();addFirmwareFiles(files);}else prepareFile(files[0]);});
 
+  CimcSerialComposer.init(() => {
+    $('v2-protocol').hidden = board?.id !== 'cimc-v2' || $('serial-protocol').value !== 'raw';
+    renderSerial(true);
+  });
   buildHardwareControls(6,6);applyPreferences();updateEnabled();renderWires([]);renderDiagnostics(true);
   fetch('board-v1.json').then(r=>r.ok?r.json():Promise.reject()).then(setBoard).catch(()=>{});
   void poll();
