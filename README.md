@@ -1,119 +1,136 @@
 # CIMC Studio
 
-面向 CIMC 工业嵌入式训练的本地固件仿真工作台。支持 **GD32F470 V1.0 与 CIMC V2.0**；Windows 安装版、Ubuntu/Debian 安装版与 HTML 网页共用界面和本地执行内核。
+**在电脑上运行你的 Keil 固件，给 GD32F470 开发板接线、发串口命令、看中断和外设响应。**
 
-当前版本为 **[V1.0.0 正式版](https://github.com/Epiphany-Lucky/cimc-simulator/releases/tag/v1.0.0)**。V1 和 V2 连续运行时以电脑单调时钟校准 SysTick 和定时器，打开「定时器」可查看已仿真时间、平均速率和 SysTick 配置周期。[计时说明](docs/quick-start.md#查看仿真时间) · [串口使用说明](docs/quick-start.md#选择串口协议) · [1.0.0 公告](docs/releases/v1.0.0.md) · [验收记录](docs/validation-v1.0.0.md)
+CIMC Studio 是面向 CIMC 工业嵌入式训练的本地仿真工作台，支持 **CIMC V1.0 和 V2.0** 两种板卡。即使手边没有开发板，也能导入编译好的 HEX 或 BIN，从按键点灯练到多固件启动和串口通信。工作台执行 ARM Cortex-M4 机器码，LED、OLED 和串口输出由正在运行的固件产生。
 
-![V1.0 工作台](docs/ui-preview.png)
+[**下载 V1.0.0 正式版**](https://github.com/Epiphany-Lucky/cimc-simulator/releases/tag/v1.0.0) · [快速上手](docs/quick-start.md) · [安装与更新](docs/install.md) · [版本公告](docs/releases/v1.0.0.md) · [测试记录](docs/validation-v1.0.0.md)
 
-## 使用 Windows 版
+![V1.0.0 工作台正在运行示例固件，左侧是排针和可编辑跳线，右侧 OLED 显示 PC0 的采样值](docs/screenshots/workbench-v1.png)
 
-1. 从 [公开 Releases](https://github.com/Epiphany-Lucky/cimc-simulator/releases) 下载所需版本安装器；1.0.0 的文件名为 `CIMC-Studio-1.0.0-Setup-x64.exe`，运行安装向导（当前用户安装）。实际可下载版本以发行页为准。
-2. 从开始菜单或可选桌面快捷方式启动 CIMC Studio；关闭窗口时停止自己启动的仿真服务。仍可使用完整解压的 Windows 便携 ZIP。
-3. 先载入“示例固件”验证环境，再导入自己的 HEX 或 BIN；Bootloader 与多个应用使用固件卡中的“多固件”入口。
-4. 按实际排针添加虚拟跳线，运行固件，操作 KEY，观察 LED/OLED，并使用内置串口面板收发数据。
+这张图里，PC0 输入为 **2.475 V**。固件完成一次 12 位 ADC 转换后，旋钮旁显示 `3071 / 4095`，OLED 上也显示 `ADC 3071`。你可以拖动旋钮，检查自己写的采样、换算和显示代码能否得到相同结果。
 
-EXE 使用系统 Edge WebView2 Runtime；若没有该运行时，会打开相同的浏览器版本。不要只复制主 EXE，必须保留内核、web 与 firmware 目录。
+## 下载与启动
 
-## 使用 Ubuntu / Debian 版
+Windows 用户首次使用建议选择安装版。五种发行包都带有本地仿真内核，运行自带示例无需安装 Keil、Python 或串口驱动。
 
-从对应版本发行页下载 `cimc-studio_1.0.0_amd64.deb`，在下载目录运行：
+| 使用环境 | V1.0.0 下载 | 启动方式 |
+| --- | --- | --- |
+| Windows 10 / 11 x64 | [安装版 EXE](https://github.com/Epiphany-Lucky/cimc-simulator/releases/download/v1.0.0/CIMC-Studio-1.0.0-Setup-x64.exe) | 安装后从开始菜单打开 CIMC Studio |
+| Windows 免安装 | [便携版 ZIP](https://github.com/Epiphany-Lucky/cimc-simulator/releases/download/v1.0.0/CIMC-Studio-1.0.0-win-x64.zip) | 完整解压，运行 `CIMC-Studio.exe` |
+| Windows 浏览器 | [HTML 本地包](https://github.com/Epiphany-Lucky/cimc-simulator/releases/download/v1.0.0/CIMC-Studio-1.0.0-html-local.zip) | 完整解压，双击 `Open-Web.cmd`，保留启动窗口 |
+| Ubuntu 22.04+ / Debian 12+ amd64 | [安装版 DEB](https://github.com/Epiphany-Lucky/cimc-simulator/releases/download/v1.0.0/cimc-studio_1.0.0_amd64.deb) | 在下载目录执行 `sudo apt install ./cimc-studio_1.0.0_amd64.deb` |
+| Linux x64 免安装 | [便携版 TAR.GZ](https://github.com/Epiphany-Lucky/cimc-simulator/releases/download/v1.0.0/CIMC-Studio-1.0.0-linux-x64.tar.gz) | 在 Linux 下解压，进入目录运行 `./cimc-studio` |
 
-```bash
-sudo apt install ./cimc-studio_1.0.0_amd64.deb
+Windows 桌面版使用 WebView2，缺少运行库时会改用系统浏览器。Linux 版在系统默认浏览器中打开。网页和桌面版都由本机内核运行固件，直接打开 `index.html` 无法启动仿真。
+
+使用 0.5 及以上版本时，可在 **设置 → 检查更新** 中下载，软件会核对文件大小和 SHA-256。先保存工程并导出需要保留的卡镜像，再安装更新。发行包未进行商业代码签名，手动下载时请核对 [SHA-256 校验清单](https://github.com/Epiphany-Lucky/cimc-simulator/releases/download/v1.0.0/SHA256SUMS-1.0.0.txt)。
+
+## 第一个实验，按下按键让灯亮起来
+
+1. 选择 **V1.0**，点击 **载入示例固件**。工作台会载入 Keil 编译的示例和 12 条 LED、KEY 跳线。若已有自己的接线，请先保存工程。
+2. 点击 **运行**，等待 OLED 出现画面。在 **串口终端 → USB · CH340** 可以看到 `OLED READY` 和 `FLASH JEDEC C84013`。
+3. 启动时 LED1 亮。按住 **KEY2** 或键盘上的 `2`，看到 LED1 熄灭、LED2 点亮后松开。OLED 显示 `KEY COUNT 001`。拖动 ADC 旋钮，再看采样值如何变化。
+4. 在串口终端选择 **原始收发 → ASCII**，取消勾选「换行」。分别发送 `L` 翻转 LED、`A` 读取 ADC 值、`C` 清空计数。
+
+接下来可以试一个接线实验。在「我的接线」中删除一条 LED 跳线，然后重新接回原来的 GPIO。观察同一份固件在两种接线下的区别。板载固定网络按原理图锁定，示例跳线可以修改。
+
+## 换成自己的工程
+
+在 Keil 中编译工程，选择与目标板相符的 V1.0 或 V2.0，在「固件」卡片导入文件。**HEX 自带地址，BIN 需要填写实际链接地址**。主程序通常从 `0x08000000` 启动，使用 Bootloader 时应核对每个应用的起始地址。
+
+| 要验证的内容 | 在工作台里怎么做 |
+| --- | --- |
+| GPIO、按键和显示 | 对照内置原理图接 LED、KEY 跳线，观察输入电平、LED 和 OLED 像素，可导出 OLED 画面 |
+| ADC、DAC 和 DMA | 调节模拟输入，检查固件采样结果。DAC 输出由 PA4 和固件寄存器配置决定，支持定时器触发和循环 DMA |
+| 定时器与中断 | 在「定时器」查看 TIMER0～13 的计数、预分频、重装载值、PWM、输入捕获和中断标志，以及 SysTick、两类看门狗 |
+| 串口通信 | 选择通道和串口参数，跟随固件或手动设置波特率等参数，测试接收中断、空闲中断、接收 DMA 与协议应答 |
+| 存储 | 查看 GD25Q40E 读写与擦除计数，挂载虚拟 TF 卡镜像，让固件通过 SDIO 读写扇区 |
+| 多固件启动 | 在「多固件」中添加引导程序和应用，指定启动向量，检查串口输出及应用跳转 |
+| V2 虚拟网口 | 用内置虚拟电脑发起 Ping、发送 UDP，查看 ARP、ICMP 和 UDP 帧及方向 |
+
+### 让串口终端帮你组帧
+
+在 **串口终端 → 串口协议** 选择原始收发、自定义协议或 Modbus RTU。自定义协议支持「明文」和「校赛报文」两种模式。选择校赛报文后，可以填写设备 ID、RTC、变比、阈值、波特率或自定义载荷，生成 AA55 报文。Modbus RTU 支持功能码 `01`、`02`、`03`、`04`、`05`、`06`、`0F`、`10`。
+
+例如，读取从站 1 的第一个保持寄存器，选择 `03`，填起始地址 `0`、数量 `1`，终端会生成 `01 03 00 00 00 01 84 0A`。下图中的测试固件返回 `0x0A34`，终端显示原始字节、解析结果和 CRC 校验状态。
+
+![Modbus RTU 读取保持寄存器的发送预览和固件应答](docs/screenshots/modbus-rtu.png)
+
+工作台充当上位机，**应答由固件实现**。换成自己的程序时，要先确认固件支持对应命令以及串口通道。V1 的 RS232 和 RS485 共用 USART1，切换终端标签后还要检查 H6 接口选择。[串口与接线说明](docs/quick-start.md#配置串口终端)
+
+### 检查 1 ms 定时是否正确
+
+打开 **定时器**，先看 SysTick 的配置周期，再看本次运行的平均速率。以 168 MHz HCLK 为例，SysTick 直接使用内核时钟且 `RELOAD = 167999` 时，配置周期为 1 ms。面板显示 `1.000×` 代表仿真 1 秒约耗时 1 秒。
+
+V1.0.0 在连续运行时用电脑的单调时钟校准仿真时间。暂停期间停止计时，单步调试保留固定指令步长。**中断计数正常，前台任务仍可能晚执行**。例如整屏刷新 OLED 会占用主循环。排查时可对照 1000 次中断的总耗时和任务实际执行次数，避免把界面刷新间隔当作中断周期。[计时方法与实测结果](docs/validation-v1.0.0.md)
+
+想检查定时器中断链路，可先保存工程，点击「载入定时器验证固件」并运行。14 个定时器的中断处理程序执行成功后，串口输出 `ALL14 TIMER IRQ OK`，LED1、LED3、LED5、LED6 点亮。
+
+### 在 V2 上跑通虚拟网口
+
+选择 **V2.0 → 网口 → 载入网口示例**，接通「虚拟网线」并运行。虚拟电脑使用 `192.168.10.1`，示例固件使用 `192.168.10.2`。先点 **Ping**，再向 UDP 端口 `5000` 发送一段文字，核对回包是否与发送内容一致。
+
+![虚拟电脑向 V2 固件发送中文 UDP 数据，收到相同文本和 ICMP 应答](docs/screenshots/ethernet-v2.png)
+
+数据帧只在本地仿真环境内流转，当前支持 ARP、ICMP Echo 和 UDP，不桥接真实网卡。[网口示例与 Keil 编译说明](firmware/ETHERNET_PROBE.md)
+
+<details>
+<summary><b>进阶实验 · 用 Bootloader 启动两个独立应用</b></summary>
+
+先保存当前工程。在 V1「多固件」中移除待烧录列表里已有的镜像，添加下列三个 BIN 文件，按表分别填写装载地址。选择 Bootloader 为启动项，点击「一次烧录」后运行。CH340 输出 `BOOT READY` 后发送 ASCII 字符 `1` 或 `2`。
+
+| 随包固件 | BIN 链接地址 | 预期结果 |
+| --- | --- | --- |
+| `firmware/bootloader_probe.bin` | `0x08000000` | 等待选择应用 |
+| `firmware/app_a_probe.bin` | `0x08010000` | 输出 `APP A READY`，PD10 为高 |
+| `firmware/app_b_probe.bin` | `0x08020000` | 输出 `APP B READY`，PD11 为高 |
+
+将 PD10、PD11 分别连到 LED1、LED2，便可观察应用启动。要试另一个应用，请复位后重新运行，等 `BOOT READY` 出现再发送另一个数字。文件也有 HEX 版本。[示例源码与验证说明](firmware/BOOT_PROBES.md)
+
+镜像数量取决于容量。各文件的有效字节须落在内部 Flash 的 `0x08000000` 至 `0x0807FFFF` 内，且不能重叠。稀疏 HEX 留出的地址空洞可装入其他文件。每个原始文件最多 4 MiB，编码后的固件集合 JSON 最多 8 MiB，普通 HTTP 请求体上限为 16 MiB。
+
+V2 可直接载入「V2 Bootloader + App」示例。首次启动会执行较长的软件 I²C 初始化，可能需要数分钟。可以通过指令数判断程序是否仍在推进，待 RS485 收到心跳后再读取版本和输入电压。
+
+</details>
+
+## 保存工程和排查问题
+
+| 常见问题 | 处理方法 |
+| --- | --- |
+| 换电脑后怎样继续实验？ | 导出 v3 工程 JSON，带上固件集合、启动地址、接线、串口参数和模拟输入。导入后点击「运行」，固件从选定向量启动。CPU 寄存器、RAM 和外置 SPI Flash 会话数据不会恢复。旧版 v1/v2 工程还需保留原始固件。 |
+| 怎样保存 TF 卡上的文件？ | 关闭前单独[导出卡镜像](docs/quick-start.md#使用虚拟-tf-卡)。虚拟 TF 卡使用 SDSC 寻址，支持 SDIO 1 位和 4 位轮询，镜像上限 128 MiB。 |
+| 运行中止在哪里排查？ | 打开「诊断」，记录程序计数器、出错地址和访问类型，对照 Keil 的 MAP 文件定位代码。查看是否访问了尚未建模的寄存器。 |
+| 为什么短按偶尔没反应？ | 启动时示例会先刷新 OLED，再轮询按键。若一次短按恰好落在两次扫描之间，固件可能读不到。按住直到灯态改变，再松开。 |
+| 串口没有应答怎么办？ | 先查通道、接线、波特率、数据位和收发方向，再核对命令格式与 CRC。二进制报文需要 8 位数据位。V2 的升级命令在「原始收发」中。 |
+
+CIMC Studio 用于固件功能验证和教学训练。运行速度受主机负载影响，仿真不保证逐周期精度。电气特性、总线物理时序和最终硬件行为需要实板验证。[板卡资料与建模依据](docs/hardware-evidence.md)
+
+<details>
+<summary><b>开发者 · 从源码运行、测试与打包</b></summary>
+
+界面采用 HTML、CSS 和 JavaScript，Windows 桌面宿主使用 WPF 与 WebView2，Python 内核通过 Unicorn 执行 Cortex-M4 机器码。示例固件和编译信息位于 [firmware](firmware/)。
+
+在 Windows x64 开发环境中安装 Python 3.13、.NET SDK 10 和 Node.js，然后在仓库根目录执行以下命令。网页启动后在浏览器打开 `http://127.0.0.1:8765`。
+
+```powershell
+powershell -File scripts/setup.ps1 -Testing
+powershell -File scripts/start-web.ps1
 ```
 
-安装后从应用菜单打开 **CIMC Studio**，同一工作台显示在系统默认浏览器中。随包已带 Python/Unicorn，不需要安装开发环境。目标为 Ubuntu 22.04+ / Debian 12+ 的 amd64 图形桌面；需有可用的图形浏览器。提供同版本 Linux tar.gz 便携目录。
+也可以用 `dotnet run --project desktop/CimcLab.csproj` 启动桌面窗口。在独立终端运行测试。
 
-重复启动复用本次工作台；点右上角“退出应用”立即结束会话，关闭全部页面后约180秒无客户端活动也会退出。卸载使用 `sudo apt remove cimc-studio`。详细安装、升级、卸载和数据规则见 [安装说明](docs/install.md)。
+```powershell
+.venv/Scripts/python.exe -m unittest discover -s tests -v
+node --test tests/serial_protocols.test.cjs
+```
 
-## 使用 HTML 网页版
+Windows 打包还需要 Visual Studio C++ 构建工具。运行 `scripts/build.ps1` 后用 `scripts/build-windows-installer.ps1` 生成安装器。Ubuntu 22.04 amd64 使用 Python 3.13 安装 `engine/requirements.txt` 和 `requirements-dev.txt` 后运行 `bash scripts/build-linux.sh 1.0.0`。详细操作见 [安装说明](docs/install.md) 和 [构建工作流](.github/workflows/ci.yml)。
 
-下载 `html-local.zip`，完整解压后双击 `Open-Web.cmd`，浏览器会打开本地工作台。HTML 专用包已含本地内核，不需要安装 Python、.NET SDK 或 Keil。保持启动窗口开启。Windows 完整包也可用 `Open-Web.cmd` 或 `CIMC-Studio.exe --web` 打开浏览器版。
+公开下载请使用 GitHub Releases。仓库关联的 Windows 和 Linux [GitHub Packages](docs/install.md#github-packages) 需要读取权限。新版通过安装、升级和文件校验后会清理被替代的旧安装包，保留源码标签、公告和验收记录。
 
-HTML 源码位于 `web/index.html`，不依赖 CDN。**浏览器与桌面版运行固件都需要随包提供的本地内核**；直接双击 HTML 只会打开界面和内核连接提示，不会在没有引擎时伪装固件运行。第一版不包含浏览器 WebAssembly CPU 内核，也不需要真实 COM、CH340 驱动或开发板。
+</details>
 
-## CIMC V2
+[更新历史](CHANGELOG.md) · [历次发布](https://github.com/Epiphany-Lucky/cimc-simulator/releases) · [反馈问题](https://github.com/Epiphany-Lucky/cimc-simulator/issues) · [第三方软件说明](THIRD_PARTY_NOTICES.md)
 
-选择开发板标题处的 V2.0，点击“载入 V2 Bootloader + App”并运行。两份用户 BIN 分别位于 0x08000000 与 0x08011000。首次完整软件 I²C 初始化和启动需执行约6100万条指令，按主机性能可需数分钟，可观察指令计数推进。RS485 协议区可读取版本、PC0/PC1，支持含头 BIN 升级。LED1 的 PE6 跳线可自行删除。
-
-V2 使用与 V1 一致的原理图接线视图，已按本次提供的五页 V2 原理图核对排针编号和固定网络。代码中的外接连接作为可增删的参考跳线，固定铜线独立锁定。连续运行按固件的时钟配置换算实际经过的时间，单步调试保留每条指令 240 个 HCLK 周期的可重复模型。PC1 输入及实际内部 Flash 内容可随工程保存。
-
-## 定时器
-
-工作台底部选择“定时器”，查看14个 TIMER 的实际计数、PSC、CAR、标志与中断状态，并选择通道查看 PWM、互补输出和捕获值。定时器配置来自固件寄存器写入。引脚输出和输入捕获使用原板 AF 映射及当前接线。
-
-点击“载入定时器验证固件”，再点击“运行”。独立 Keil 固件通过14个定时器的真实中断处理后，在串口输出 `ALL14 TIMER IRQ OK`，点亮 LED1、LED3、LED5、LED6。各类型的计数位宽和通道数量见 [0.6.0定时器公告](docs/releases/v0.6.0.md)。SysTick、自由看门狗和窗口看门狗的状态也可在该面板观察。
-
-设置中的“主题颜色”提供六种强调色，使用用户配置保存。普通WFI等待期间，虚拟定时器和看门狗继续推进，CPU指令计数按真实执行记录。
-
-## 按键响应
-
-KEY按下和松开按顺序提交，界面立即显示反馈，鼠标移出释放和键盘失焦均会释放按键。V1功能时钟比例调整后，真实DEMO2的一次实际按键扫描及LED响应由约1.947秒改善为约21毫秒。独立浏览器检查通过鼠标和键盘50、100、200毫秒目标按压及真实固件LED响应，暂停态另覆盖30毫秒输入顺序及350毫秒请求延迟。实际记录见 [0.6.0按键验收记录](docs/validation-v0.6.md)。
-
-## 多固件与 Bootloader
-
-在固件卡点“多固件”，通过“添加 HEX / BIN”持续增加文件，分别设置 BIN 的原链接地址，选择一个启动项，然后点“一次烧录”。HEX 使用文件内地址；高级设置可指定独立的启动向量地址。修改列表和取消都只影响草稿，烧录成功后再点工作台“运行”。单文件入口仍会替换当前整组固件。
-
-**不固定为两个或三个槽位**。所有文件按实际地址共同映射到 GD32F470VET6 的 512 KiB 内部 Flash（`0x08000000…0x0807FFFF`）；真实写入字节不能重叠。稀疏 HEX 的地址空洞允许由另一个文件填入，未写区域保持 `FF`。每个原始文件最多 4 MiB，整组原始文件及地址等信息编码后的可导出 JSON 最多 8 MiB；HTTP 请求另有 16 MiB 上限。这些是容量和保存/传输边界，不是固定文件数量限制。
-
-随包提供三个实际由 Keil 编译的验收固件：
-
-| 文件 | BIN 链接地址 / 向量基址 | 运行结果 |
-|---|---|---|
-| `firmware/bootloader_probe.hex` 或 `.bin` | `0x08000000` | CH340 输出 `BOOT READY`，等待字符 `1` 或 `2` |
-| `firmware/app_a_probe.hex` 或 `.bin` | `0x08010000` | `APP A READY`，PD10 高 |
-| `firmware/app_b_probe.hex` 或 `.bin` | `0x08020000` | `APP B READY`，PD11 高 |
-
-一起烧录三个文件并从 Bootloader 启动，在 **CH340 / USART0** 终端发送 ASCII `1` 或 `2`，Bootloader 机器码实际设置 MSP、VTOR，再跳入所选应用；各应用的 SysTick 处理器提供独立执行证据。直接选择 B 启动时不经过 Bootloader。查看 LED 时添加 PD10→LED1、PD11→LED2 跳线，原板固定线路保持不变。完整邮箱、编译哈希、缺失应用处理及验证方式见 [验收固件说明](firmware/BOOT_PROBES.md)。
-
-工程格式 v3 保存完整固件集合、启动向量、接线、串口模式和 ADC 电压，重新导入后从选定向量复位。旧 v1/v2 工程仍可导入，并保留当前已载入固件。工程保存不是运行现场快照，不保存 CPU 寄存器、RAM 或外置 SPI Flash 会话内容。V1 使用多镜像预装载与真实 CPU 跳转。V2 增加用户固件使用的 FMC 在线擦写与 USART 升级路径，系统 ROM Bootloader 仍需独立模型。
-
-## 更新与 Packages
-
-侧栏“设置”提供 **检查更新、下载更新、安装并重启**。启动时及使用期间每6小时检查本项目发行版，可关闭提醒。下载在应用内进行，显示进度并检查大小与 SHA-256。保存工程后点击安装，Windows 退出应用、沿用实际安装路径覆盖并重新启动，Linux 系统安装请求系统授权。便携 Linux 包可打开已校验文件夹。窄屏可从右上角“C → 软件更新与设置”进入。
-
-源码仓库和 Releases 公开。仓库关联的 Windows/Linux GHCR Packages **目前仍为私有**，不能匿名拉取；对应版本使用 `ghcr.io/epiphany-lucky/cimc-studio-windows:1.0.0`、`ghcr.io/epiphany-lucky/cimc-studio-linux:1.0.0`及`latest`。它们是安装文件的版本化分发容器；直接安装推荐公开 Releases 的 EXE/DEB。发布和旧分发清理的实际结果见本版验收记录，源码标签及公告保留。提取方式见 [安装说明](docs/install.md#github-packages)。
-
-## 开发环境
-
-- Windows 10/11 x64，.NET SDK 10，Python 3.13。
-- 开发界面使用 HTML/CSS/JavaScript；桌面宿主为 WPF＋WebView2；CPU 内核为 Unicorn。
-- 源码安装：`powershell -File scripts/setup.ps1 -Testing`。
-- 网页运行：`powershell -File scripts/start-web.ps1`，打开 `http://127.0.0.1:8765`。
-- 桌面运行：`dotnet run --project desktop/CimcLab.csproj`。
-- 测试：`.venv/Scripts/python.exe -m unittest discover -s tests -v`。
-- Windows目录打包：`powershell -File scripts/build.ps1`；安装器：`powershell -File scripts/build-windows-installer.ps1`。
-- Linux打包：在Ubuntu22.04的Python3.13构建环境中先安装 `engine/requirements.txt` 和 `requirements-dev.txt`，再执行 `bash scripts/build-linux.sh 1.0.0`，不可用Windows PyInstaller交叉生成Linux内核。
-- Bootloader 验收固件重编：`powershell -File firmware/build-boot-probes.ps1`；读取 `firmware/boot-probes-manifest.json` 核对实际工具版本和产物 SHA-256。
-
-Windows 打包还需 Visual Studio C++ 构建工具。脚本会按 PyInstaller 官方说明为 Unicorn 重新编译 Python 打包启动程序（`--no-cfg`），不修改系统安全设置；该程序与上述 MCU Bootloader 固件是两个不同组件。发行包另有真实运行检查：`.venv/Scripts/python.exe tests/package_smoke.py artifacts/CIMC-Studio-1.0.0-html-local`。
-
-示例固件源代码及实际构建信息保存在 `firmware/`。示例输出也必须经过 ARM 机器码执行路径，界面不生成预设成功回复。
-
-## 固定电路约束
-
-原板固定网络与用户新增跳线分开保存。用户只可增删自己的跳线；不能拆改底板线路或重映射 MCU。网络映射必须有原图、板卡丝印或驱动证据，未知信息保持明确标记。所有硬件资料的证据范围见 `docs/hardware-evidence.md`。
-
-V1 的 RS232 和 RS485 通过模式开关自动按原图切换 H6，共用 USART1。切换终端页签不改变接线。CH340 的 H7 由系统固定连接。OLED、ADC、SPI Flash 及串口等固定端点在界面与内核均禁止改接；LED/KEY 仍通过空闲 GPIO 手动添加跳线。详细步骤见 [使用说明](docs/quick-start.md)。当前界面为原理图接线视图，未冒用其他版本的实物图。
-
-在串口终端选择通道后打开“串口参数”。自动模式跟随固件，手动模式按所选参数检查收发，出现不匹配时给出提示。各通道的手动参数随工程保存。
-
-功能和逐项验收范围见 [本版记录](docs/validation-v1.0.0.md)。内核共用真实 ARM、GPIO、SysTick 和 TIMER0～TIMER13，板卡外设按 V1/V2 原图与现有模型连接。调节 ADC 旋钮后，采样值在固件实际转换时更新。PA4 在 DAC 使能后显示当前输出。I2C1 支持 PB8/PB9 到 OLED 的 7 位主发送轮询。外置 GD25Q40E 容量为 512 KiB，MCU 复位保留其会话内容。串口接收支持 DMA 直传至 SRAM。SDIO 支持 1 位和 4 位轮询。 [TF 卡使用说明](docs/quick-start.md#使用虚拟-tf-卡)
-
-Windows 窗口根据显示器工作区与 DPI 自动限制尺寸，网页适配短屏笔记本；核心操作、OLED 和 ADC 在小尺寸视口保持可见。
-
-左侧“原理图”可查看 V1.0 四页与 V2.0 五页原始图面，支持翻页、缩放及下载原 PDF。OLED 的 SCL/SDA/3V3/GND 四条原板固定线在接线视图中直接显示，并保持只读。
-
-## 版本迭代
-
-- `main`：通过已有检查的版本。
-- `feature/...`：后续功能分支，经验证后合并。
-- `v0.x.y`：对应 Releases 的版本标签。
-- [CHANGELOG](CHANGELOG.md)：记录新增、修复及已知限制。
-- [V1 高驱动就绪修复](docs/validation-v0.7.1.md)
-- GitHub Actions 在 Windows/Ubuntu 上执行测试；标签和手动打包工作流生成并验收两种系统安装包。
-
-不提交虚拟环境、密钥、生成日志或无关个人资料。大体积发行文件放在 Releases，不塞进 Git 历史。
-
-每次更新按项目所有者要求发布软件、源码和公告。新版本安装运行、文件摘要、Packages 回拉及在线更新识别全部验证后，才清理已枚举的旧版安装分发文件、旧 Release 附件和对应 Packages 版本；保留 Git 源码、提交、标签、Release 公告与验证报告。旧版安装附件不保证长期保留，清理不触碰用户安装目录及自行导出的工程或固件。
+CIMC Studio 是独立开发的训练工具，与赛事主办方无隶属关系。
