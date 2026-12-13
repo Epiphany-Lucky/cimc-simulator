@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from itertools import islice
 
+from unicorn import UC_HOOK_MEM_WRITE, UcError
 from v2_devices import DAC0, DAC_HOLDING_OFFSETS
 
 
@@ -52,9 +53,11 @@ class DmaBank:
         self.uart = uart
         self.sram_start = sram_start
         self.sram_end = sram_start + sram_size
+        self.dac_watch = None
         self.reset()
 
     def reset(self):
+        self._unwatch_dac()
         self.streams = [[Stream() for _ in range(8)] for _ in range(2)]
         self.irqs = 0
 
@@ -81,6 +84,8 @@ class DmaBank:
             return
         for controller, streams in enumerate(self.streams):
             if address == RCU_AHBRST and value & (1 << (21 + controller)):
+                if controller == DAC_ROUTE[0]:
+                    self._unwatch_dac()
                 streams[:] = [Stream() for _ in streams]
             for index in range(len(streams)):
                 self._refresh_irq(controller, index)
@@ -140,6 +145,8 @@ class DmaBank:
         if stream.control & EN:
             stream.control = (stream.control & ~0x1F) | (value & 0x1F)
             if not stream.control & EN:
+                if (controller, index) == DAC_ROUTE[:2]:
+                    self._unwatch_dac()
                 stream.flags |= TC
             return
         stream.control = value & 0x0FEFFFFF
@@ -187,6 +194,8 @@ class DmaBank:
             return False
         if not self._check_buffer(controller, index, stream):
             return False
+        if stream.control & CIRC and self.sim._live_slice and not self.dac_watch:
+            self._watch_dac(stream)
         before = stream.remaining
         offset = (stream.count - before) * stream.width if stream.control & MINC else 0
         payload = self.sim.uc.mem_read(stream.memory + offset, stream.width)
@@ -194,6 +203,58 @@ class DmaBank:
         self._complete_transfer(stream, before, 1)
         self._refresh_irq(controller, index)
         return True
+
+    def _watch_dac(self, stream):
+        # A CPU store can change the last two samples of a deferred batch.
+        # Include stores starting just below the buffer, e.g. unaligned STR.
+        start = stream.memory
+        end = start + stream.width * (stream.count if stream.control & MINC else 1)
+        uc = self.sim.uc
+        try:
+            handle = uc.hook_add(UC_HOOK_MEM_WRITE, self._dac_store,
+                                 begin=start - 7, end=end - 1)
+        except UcError:
+            return  # No write barrier means we must keep processing each pulse.
+        self.dac_watch = (start, end, id(uc), handle)
+
+    def _unwatch_dac(self):
+        if self.dac_watch:
+            _, _, owner, handle = self.dac_watch
+            self.dac_watch = None
+            if id(self.sim.uc) == owner:
+                self.sim.uc.hook_del(handle)
+
+    def _dac_store(self, uc, access, address, size, value, user):
+        self.before_sram_write(address, size)
+
+    def before_sram_write(self, address, size):
+        if self.dac_watch:
+            start, end, _, _ = self.dac_watch
+            if address < end and address + size > start:
+                self.sim._sync_timing()
+
+    def dac_batch_limit(self):
+        """Stop at the next observable half/full interrupt or buffer boundary."""
+        controller, index, _ = DAC_ROUTE
+        if not self.dac_watch or not self._clocked(controller):
+            return 1
+        stream = self.streams[controller][index]
+        remaining = stream.remaining
+        half = stream.count // 2
+        if remaining > half and stream.control & (HT >> 1) and not stream.flags & HT:
+            return remaining - half
+        return remaining
+
+    def advance_dac(self, transfers):
+        # The guard above ensures circular mode, stable SRAM, no intervening
+        # CPU observation and no wrap *within* the group. Transfer the final
+        # two samples normally to preserve the DAC's one-trigger pipeline.
+        controller, index, _ = DAC_ROUTE
+        stream = self.streams[controller][index]
+        if transfers > 2:
+            self._complete_transfer(stream, stream.remaining, transfers - 2)
+        for _ in range(min(transfers, 2)):
+            self.sim.v2_devices.timer_trigger(5, 'trgo')
 
     def service_rx(self, uart):
         base = self.uart[uart]
@@ -246,6 +307,7 @@ class DmaBank:
                 expanded = bytearray(length * width)
                 expanded[::width] = values
                 payload = bytes(expanded)
+            self.before_sram_write(stream.memory + offset, len(payload))
             self.sim.uc.mem_write(stream.memory + offset, payload)
             for _ in range(length):
                 queue.popleft()

@@ -6,7 +6,7 @@ on:
         description: Version without the v prefix; its tag must already exist
         required: true
         type: string
-        default: '0.11.0'
+        default: '1.0.0'
       build_run_id:
         description: Successful Build and verify run containing both package artifacts
         required: true
@@ -173,7 +173,7 @@ jobs:
           print('Prepared the five packages, SHA256SUMS, and validation record.')
           PY
 
-      - name: Create a draft prerelease without replacing existing assets
+      - name: Create a release draft without replacing existing assets
         shell: bash
         run: |
           set -euo pipefail
@@ -187,7 +187,7 @@ jobs:
             "release-assets/VALIDATION-v${VERSION}.md"
           )
           gh release create "v${VERSION}" "${assets[@]}" \
-            --repo "$GH_REPO" --draft --prerelease --verify-tag \
+            --repo "$GH_REPO" --draft --verify-tag \
             --title "CIMC Studio ${VERSION}" --notes-file "docs/releases/v${VERSION}.md"
           {
             printf '## Draft release prepared\n\n'

@@ -38,6 +38,8 @@ with sync_playwright() as playwright:
         snapshot=wait_for_api_state(page,URL,completed,description='all14 actual timer IRQs and LED output')
         assert len(snapshot['timers'])==14
         assert all(timer['clockEnabled'] and timer['updates']>=2 for timer in snapshot['timers'])
+        expect(page.locator('#timer-clock-summary')).to_contain_text('已仿真')
+        expect(page.locator('#timer-clock-summary')).to_contain_text('本次运行平均速率')
         expect(page.locator('.timer-system')).to_have_count(3)
         page.locator('#timer-detail-select').select_option('5')
         expect(page.locator('.timer-basic-note')).to_be_visible()
@@ -48,6 +50,7 @@ with sync_playwright() as playwright:
             page.locator('#export-button').click()
         exported=json.loads(Path(download.value.path()).read_text(encoding='utf-8'))
         assert len(exported['timers'])==14 and len(exported['watchdogs'])>=2
+        assert exported['clock']['elapsedMs'] > 0 and exported['clock']['runRatio'] > 0
         evidence.append({'board':board,'leds':snapshot['leds'],'timerUpdates':[timer['updates'] for timer in snapshot['timers']],
                          'timerExport':True,'instructions':snapshot['cpu']['instructions']})
     for width,height in ((1024,600),(390,844)):

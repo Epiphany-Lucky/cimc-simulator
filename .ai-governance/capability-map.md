@@ -51,3 +51,4 @@
 | V1/V2 DAC 循环 DMA | 扩展 | engine/v2_devices.py, engine/timers.py, engine/dma.py, tests/test_timer_triggers.py | 复用 TRGO、DMA 流、真实 SRAM 与 NVIC，DAC0 PA4 支持半字循环搬运及欠载标志 |
 | 工作台请求排队 | 修复 | engine/simulator.py, tests/test_simulator_lock.py | 用可重入 FIFO 锁序列化机器状态。既有 CPU 运行片段结束后按顺序交接，请求可以取得实时结果 |
 | 串口报文收发 | 扩展 | web/serial-composer.js, web/serial-protocols.js, web/app.js | 校赛明文、AA55 和 Modbus RTU 共用现有串口命令与真实 UART。按方向和长度解析原始日志，收发 CRC 使用各自的字节顺序。 |
+| 连续运行计时 | 修复 | engine/simulator.py, engine/timers.py, engine/dma.py, tests/test_realtime.py, tests/test_dac_batch.py | 单调时钟校准 HCLK，固件自行配置 SysTick 和中断。TIM6 循环传输按可观察边界批量处理，调试单步保留指令时钟。 |

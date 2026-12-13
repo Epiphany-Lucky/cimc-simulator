@@ -179,6 +179,68 @@ class _SimulationLock:
                 self._condition.notify_all()
 
 
+class _RunClock:
+    """Map host monotonic time to the common HCLK timeline during continuous run."""
+
+    NS = 1_000_000_000
+    BATCH = 16
+
+    def __init__(self, hz):
+        self.hz = hz
+        self.base_ticks = self.base_ns = 0
+        self.origin = None
+        self.step = 0
+
+    def elapsed_ns(self, ticks):
+        return self.base_ns + (ticks - self.base_ticks) * self.NS // self.hz
+
+    def set_frequency(self, hz, ticks):
+        if hz != self.hz:
+            # The interval preceding an RCU write belongs to the old clock tree.
+            self.base_ns = self.elapsed_ns(ticks)
+            self.base_ticks, self.hz = ticks, hz
+            self.step = 0
+
+    def start(self, ticks):
+        self.run_start = time.monotonic_ns()
+        self.run_base = self.elapsed_ns(ticks)
+        self.origin = self.run_start - self.run_base
+        self.step = 0
+
+    def state(self, ticks, running):
+        elapsed = self.elapsed_ns(ticks)
+        rate = None
+        if running and self.origin is not None:
+            wall = time.monotonic_ns() - self.run_start
+            if wall >= self.NS // 2:
+                rate = round((elapsed - self.run_base) / wall, 3)
+        return {'elapsedMs': round(elapsed / 1e6, 3), 'runRatio': rate}
+
+    def due(self, ticks):
+        # Use an absolute target so rounding a small sample never accumulates drift.
+        now = time.monotonic_ns()
+        target = self.base_ticks + (now - self.origin - self.base_ns) * self.hz // self.NS
+        debt = target - ticks
+        if debt > self.hz // 10:
+            # Do not replay a suspended PC's entire backlog on wake.
+            self.origin = now - self.elapsed_ns(ticks) - 100_000_000
+            return self.hz // 10
+        return max(0, debt)
+
+    def sample(self, ticks, in_exception, systick):
+        # Spread elapsed time over real instructions. Limit the catch-up rate,
+        # especially in a handler, so a descheduled host can service an IRQ
+        # before the next millisecond expires. The next sample carries the rest.
+        limit = max(1, self.hz // (500_000 if in_exception else 8_000))
+        if systick['ctrl'] & 3 == 3 and systick['reload']:
+            # During a PLL change firmware briefly retains the old reload.
+            # Leave room for the thread to execute the new SysTick setup.
+            period = (systick['reload'] + 1) * (1 if systick['ctrl'] & 4 else 8)
+            if period * 2000 < self.hz:
+                limit = min(limit, max(1, period // 24))
+        self.step = min(limit, (self.due(ticks) + self.BATCH // 2) // self.BATCH)
+
+
 class Simulator:
     def __init__(self, root: Path, board_id='cimc-v1'):
         self.root=Path(root)
@@ -192,6 +254,8 @@ class Simulator:
         self.flash_dirty=False
         self._slice_deadline=None
         self._slice_timed_out=False
+        self._live_slice=False
+        self._wake_worker=threading.Event()
         self.wires=[]
         self.serial_mode='rs485'
         self.serial_settings={}
@@ -219,6 +283,7 @@ class Simulator:
     def close(self):
         """Finish the current bounded native chunk before Python tears down callbacks."""
         self.closed=True
+        self._wake_worker.set()
         # A daemon thread may otherwise still be inside Unicorn/ctypes when the
         # interpreter frees native state. No simulator lock is held while joining:
         # the worker needs that lock to finish its current 10,000-instruction chunk.
@@ -263,6 +328,7 @@ class Simulator:
         self.regs={0x40023874:self.reset_flags}
         self.instructions=0
         self.timing_ticks=0
+        self._clock=_RunClock(self.hclk_frequency())
         self._peripheral_ticks=0
         self._timing_deadline=math.inf
         self._timing_scheduled=False
@@ -280,7 +346,6 @@ class Simulator:
                     self._sleep_hints[FLASH+offset]=(hint,len(pattern))
                     self._sleep_hints[offset]=(hint,len(pattern))
                 offset=self.internal_flash.find(pattern,offset+1)
-        self.start_time=time.monotonic()
         self.gpio_state={p:{'mode':0,'otype':0,'pull':0,'out':0,'af0':0,'af1':0} for p in GPIO}
         self.rx={p:deque() for p in UART}
         self.uart_idle={p:False for p in UART}
@@ -737,6 +802,8 @@ class Simulator:
         self._sync_timing()
         try:self._write_register(a,v,size,byte_offset)
         finally:
+            if a in (0x40023804,0x40023808):
+                self._clock.set_frequency(self.hclk_frequency(),self.timing_ticks)
             if 0x40020000<=a<0x40022400:self.timers.sample_inputs()
             self._refresh_timing_deadline()
 
@@ -897,8 +964,15 @@ class Simulator:
         if hint=='wfi' and self.regs.get(0xE000ED10,0)&4:
             self.diagnose('WFI 深度休眠的时钟和电源域尚未实现')
             return
+        if self._live_slice:
+            if not self.instructions & (_RunClock.BATCH-1):
+                self._clock.sample(self.timing_ticks,self.in_exception,self.systick)
+            ticks=self._clock.step
+            if self._timing_scheduled:
+                ticks=min(ticks,self._timing_deadline-self.timing_ticks)
+        else:
+            ticks=self.board.get('clockTicksPerInstruction',1)
         self.instructions+=1
-        ticks=self.board.get('clockTicksPerInstruction',1)
         self.timing_ticks+=ticks
         if self._timing_scheduled and self.timing_ticks>=self._timing_deadline:
             self._inside_code_hook=True
@@ -947,8 +1021,7 @@ class Simulator:
             st['flag']=True
             if st['ctrl']&2:st['pending']=True
 
-    def _advance_sleep_clock(self):
-        self._sync_timing()
+    def _sleep_interval(self):
         deadlines=[]
         if math.isfinite(self._timing_deadline):
             deadlines.append(max(1,self._timing_deadline-self.timing_ticks))
@@ -958,8 +1031,16 @@ class Simulator:
             phase=st.get('clockPhase',0) if divider==8 else 0
             remaining=st['value'] if st['value'] else st['reload']+1
             deadlines.append(max(1,remaining*divider-phase))
-        if not deadlines:return False
-        ticks=min(deadlines)
+        return min(deadlines) if deadlines else None
+
+    def _advance_sleep_clock(self):
+        self._sync_timing()
+        ticks=self._sleep_interval()
+        if self._live_slice:
+            # WFI can skip instructions, but cannot borrow time from the future.
+            due=self._clock.due(self.timing_ticks)
+            ticks=due if ticks is None else min(ticks,due)
+        if not ticks:return False
         self.timing_ticks+=ticks
         self._advance_systick(ticks)
         self._sync_timing()
@@ -975,7 +1056,9 @@ class Simulator:
             return False
         if not reset_ok:return False
         self.instructions=executed
-        if was_running:self.status='running'
+        if was_running:
+            self.status='running'
+            self._clock.start(self.timing_ticks)
         return True
 
     def _interrupt(self,uc,intno,user):
@@ -1036,6 +1119,7 @@ class Simulator:
             return
         sp=u.reg_read(UC_ARM_REG_SP)-32
         frame=[u.reg_read(r) for r in CORE_REGS]
+        self.dma.before_sram_write(sp,32)
         u.mem_write(sp,struct.pack('<8I',*frame))
         u.reg_write(UC_ARM_REG_SP,sp)
         u.reg_write(UC_ARM_REG_LR,0xFFFFFFF1 if self.in_exception else 0xFFFFFFF9)
@@ -1043,6 +1127,7 @@ class Simulator:
         u.reg_write(UC_ARM_REG_PC,handler)
         self.exception_stack.append(self.active_exception)
         self.in_exception=True;self.active_exception=number
+        if self._live_slice:self._clock.sample(self.timing_ticks,True,self.systick)
         if number==15:self.systick['pending']=False
         else:self.nvic_pending&=~(1<<(number-16))
 
@@ -1053,6 +1138,7 @@ class Simulator:
         u.reg_write(UC_ARM_REG_SP,sp+32)
         self.active_exception=self.exception_stack.pop() if self.exception_stack else 0
         self.in_exception=bool(self.active_exception);self.exception_return=False
+        if self._live_slice:self._clock.sample(self.timing_ticks,self.in_exception,self.systick)
         u.reg_write(UC_ARM_REG_FAULTMASK,0)
         if not self.in_exception and self.regs.get(0xE000ED10,0)&2:
             self.cpu_sleeping=True
@@ -1061,8 +1147,8 @@ class Simulator:
         """Consume an instruction budget across exception boundaries.
 
         Manual calls are deterministic and remain usable after close() stops the
-        worker. The optional wall-time ceiling is only a host responsiveness limit;
-        it does not change the instruction-driven peripheral clock model.
+        worker. Only the worker selects the host-paced clock. The optional
+        wall-time ceiling limits lock hold time in either mode.
         """
         if isinstance(count,bool) or not isinstance(count,int) or count<=0:
             raise ValueError('指令预算必须为正整数')
@@ -1113,12 +1199,29 @@ class Simulator:
 
     def _worker(self):
         while not self.closed:
-            started=time.monotonic()
+            delay=None
             with self.lock:
-                if self.status=='running':self.run_chunk(max_duration=0.012)
-            # Keep the existing firmware budget and service period. Lock
-            # ordering gives requests that are already waiting the next turn.
-            time.sleep(max(0,0.012-(time.monotonic()-started)))
+                if self.closed:break
+                self._wake_worker.clear()
+                if self.status=='running':
+                    self._live_slice=True
+                    try:
+                        self.run_chunk(max_duration=0.006)
+                        if self.dma.dac_watch:self._sync_timing()
+                    finally:
+                        self._live_slice=False
+                        if self.dma.dac_watch:self._refresh_timing_deadline()
+                    delay=0
+                    if self.cpu_sleeping and not self._eligible_exception(ignore_primask=True):
+                        interval=self._sleep_interval()
+                        delay=0.004 if interval is None else min(0.004,
+                            max(0,interval-self._clock.due(self.timing_ticks))/self._clock.hz)
+            # Wait outside the FIFO lock. A sleeping CPU wakes for the next
+            # event; an active CPU yields without inserting a fixed 12 ms gap.
+            if delay is None:self._wake_worker.wait()
+            # Short timed Event waits can round up to a full Windows timer tick.
+            # Python's high-resolution sleep keeps WFI wakeups close to 1 ms.
+            else:time.sleep(delay)
 
     def _pin_net(self,pin):
         for p in self.board.get('pins',[]):
@@ -1305,7 +1408,9 @@ class Simulator:
                 elif action=='run':
                     if not self.uc:raise ValueError('请先载入固件')
                     if self.status=='faulted':raise ValueError('请先复位或载入其他固件')
+                    if self.status!='running':self._clock.start(self.timing_ticks)
                     self.status='running'
+                    self._wake_worker.set()
                 elif action=='pause':
                     if self.status=='running':self.status='paused'
                 elif action=='reset':self.reset()
@@ -1507,4 +1612,4 @@ class Simulator:
                                        for channel,frame in serial_parameters.items()},
             }
             ethernet=self.ethernet_peer.state() if self.board['id']=='cimc-v2' else None
-            return {'status':self.status,'firmware':self.firmware,'firmwares':[im.metadata() for im in self.program.images] if self.program else [],'bootAddress':f'0x{self.program.boot_address:08X}' if self.program else None,'currentVectorAddress':f"0x{self.regs.get(0xE000ED08,0):08X}" if self.uc else None,'cpu':{'pc':f'0x{pc:08X}','sp':f'0x{sp:08X}','instructions':self.instructions,'model':'Cortex-M4 / Unicorn 2.1.4'},'board':self.board,'leds':leds,'keys':list(self.keys),'oled':{'width':self.oled.width,'height':self.oled.height,'pixels':self.oled.pixels() if oled_visible else [0]*(self.oled.width*self.oled.height),'on':oled_visible},'wires':list(self.wires),'managedWires':self.managed_wires(),'serialMode':self.serial_mode,**serial_state,'adc':self.adc.state(),'flash':self.flash.state(),'sdCard':self.sdio.state(),'ethernet':ethernet,'internalFlash':self.fmc.state(),'analog':self.v2_devices.state(),'timers':self.timers.state(),'watchdogs':self.watchdogs.state(),'systick':{**self.systick,'inputClockHz':self.hclk_frequency()//(1 if self.systick['ctrl']&4 else 8)},'clock':{'hclkHz':self.hclk_frequency(),'apb1Hz':self.hclk_frequency()//self.apb_clock_ratio()[1],'apb2Hz':self.hclk_frequency()//self.apb_clock_ratio(True)[1],'ticks':self.timing_ticks,'crystalHz':25000000},'serial':list(self.logs),'diagnostics':list(self.diagnostics),'engine':{'version':VERSION,'mode':'functional','cycleAccurate':False,'clockTicksPerInstruction':self.board.get('clockTicksPerInstruction',1),'supported':('TIMER0–13, FWDGT/WWDGT, GPIO, USART RX/IDLE IRQ + RX DMA, GPIO/I2C1 OLED, SDIO polling, SysTick, internal Flash, ADC PC0/PC1/PC2, TIM6/DAC PA4 DMA, SPI0 GD25Q40E, RMII Ethernet' if self.board['id']=='cimc-v2' else 'TIMER0–13, FWDGT/WWDGT, GPIO, USART RX/IDLE IRQ + RX DMA, GPIO/I2C1 OLED, SDIO polling, basic SysTick, software ADC, TIM6/DAC PA4 DMA, SPI1 GD25Q40E')}}
+            return {'status':self.status,'firmware':self.firmware,'firmwares':[im.metadata() for im in self.program.images] if self.program else [],'bootAddress':f'0x{self.program.boot_address:08X}' if self.program else None,'currentVectorAddress':f"0x{self.regs.get(0xE000ED08,0):08X}" if self.uc else None,'cpu':{'pc':f'0x{pc:08X}','sp':f'0x{sp:08X}','instructions':self.instructions,'model':'Cortex-M4 / Unicorn 2.1.4'},'board':self.board,'leds':leds,'keys':list(self.keys),'oled':{'width':self.oled.width,'height':self.oled.height,'pixels':self.oled.pixels() if oled_visible else [0]*(self.oled.width*self.oled.height),'on':oled_visible},'wires':list(self.wires),'managedWires':self.managed_wires(),'serialMode':self.serial_mode,**serial_state,'adc':self.adc.state(),'flash':self.flash.state(),'sdCard':self.sdio.state(),'ethernet':ethernet,'internalFlash':self.fmc.state(),'analog':self.v2_devices.state(),'timers':self.timers.state(),'watchdogs':self.watchdogs.state(),'systick':{**self.systick,'inputClockHz':self.hclk_frequency()//(1 if self.systick['ctrl']&4 else 8)},'clock':{**self._clock.state(self.timing_ticks,self.status=='running'),'hclkHz':self.hclk_frequency(),'apb1Hz':self.hclk_frequency()//self.apb_clock_ratio()[1],'apb2Hz':self.hclk_frequency()//self.apb_clock_ratio(True)[1],'ticks':self.timing_ticks,'crystalHz':25000000},'serial':list(self.logs),'diagnostics':list(self.diagnostics),'engine':{'version':VERSION,'mode':'functional','cycleAccurate':False,'clockTicksPerInstruction':self.board.get('clockTicksPerInstruction',1),'supported':('TIMER0–13, FWDGT/WWDGT, GPIO, USART RX/IDLE IRQ + RX DMA, GPIO/I2C1 OLED, SDIO polling, SysTick, internal Flash, ADC PC0/PC1/PC2, TIM6/DAC PA4 DMA, SPI0 GD25Q40E, RMII Ethernet' if self.board['id']=='cimc-v2' else 'TIMER0–13, FWDGT/WWDGT, GPIO, USART RX/IDLE IRQ + RX DMA, GPIO/I2C1 OLED, SDIO polling, basic SysTick, software ADC, TIM6/DAC PA4 DMA, SPI1 GD25Q40E')}}

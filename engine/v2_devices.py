@@ -106,6 +106,18 @@ class V2Devices:
         if self.dac_dma_pending and self.sim.dma.transfer_dac():
             self.dac_dma_pending = False
 
+    def tim6_dac_batch_limit(self):
+        # TIMER5 (TIM6) is TRGO selection zero. Invalid GPIO, clock and
+        # underrun states must still go through the full diagnostic path.
+        required = DAC_ENABLE | DAC_TRIGGER_ENABLE | DAC_DMA_ENABLE
+        if (self.dac[0] & (required | (7 << 3)) != required or
+                self.dac_dma_pending or self.dac[0x34] & DAC_DMA_UNDERRUN or
+                not self.dac_active() or not self._clocked('dac') or
+                not self.sim.regs.get(RCU_AHB1EN, 0) & 1 or
+                (self.sim.gpio_state['PA']['mode'] >> 8) & 3 != 3):
+            return 1
+        return self.sim.dma.dac_batch_limit()
+
     def read(self, address):
         if SPI0 <= address < SPI0 + 0x400:
             offset = address - SPI0

@@ -813,7 +813,12 @@
     const timers = state?.timers || [];
     const frequency = hz => Number.isFinite(hz) ? `${Number(hz).toLocaleString('en-US', { maximumFractionDigits: hz > 0 && hz < 1 ? 6 : 2 })} Hz` : '—';
     const clock = state?.clock;
-    $('timer-clock-summary').textContent = clock ? `HCLK ${frequency(clock.hclkHz)} · APB1 ${frequency(clock.apb1Hz)} · APB2 ${frequency(clock.apb2Hz)}` : '等待内核状态';
+    const summary = $('timer-clock-summary');
+    summary.textContent = clock ? `HCLK ${frequency(clock.hclkHz)} · APB1 ${frequency(clock.apb1Hz)} · APB2 ${frequency(clock.apb2Hz)}` : '等待内核状态';
+    if (Number.isFinite(clock?.elapsedMs)) {
+      summary.append(document.createElement('br'), `已仿真 ${(clock.elapsedMs / 1000).toFixed(3)} s`);
+      if (Number.isFinite(clock.runRatio)) summary.append(` · 本次运行平均速率 ${clock.runRatio.toFixed(3)}×`);
+    }
     const selection = $('timer-detail-select');
     if (selection.options.length !== timers.length) {
       selection.replaceChildren(...timers.map(timer => {
@@ -856,6 +861,10 @@
       const card = node('div', 'timer-system');
       card.append(node('strong', '', 'SysTick · 24位'), node('span', '', `${tick.ctrl & 1 ? '计数中' : '停止'} · CNT ${tick.value} · RELOAD ${tick.reload}`),
         node('span', '', `时钟 ${frequency(tick.inputClockHz)} · 中断${tick.ctrl & 2 ? '开启' : '关闭'} · 待处理${tick.pending ? '是' : '否'}`));
+      if (tick.reload && clock?.hclkHz) {
+        const period = (tick.reload + 1) * (tick.ctrl & 4 ? 1 : 8) * 1000 / clock.hclkHz;
+        card.append(node('span', '', `配置周期 ${period.toLocaleString('en-US', {maximumSignificantDigits: 7})} ms`));
+      }
       system.append(card);
     }
     const watchdogs = state?.watchdogs;
@@ -1255,7 +1264,7 @@
     const settings = node('button', 'button secondary full-width', '软件更新与设置');
     settings.id = 'about-settings-button';
     settings.addEventListener('click', () => { $('info-dialog').close(); $('settings-dialog').showModal(); });
-    showInfo('CIMC Studio','PREVIEW 0.5',[node('p','','Windows、Linux 与浏览器共用的嵌入式仿真工作台。'),node('p','','共同烧录 Bootloader 与多个 ARM 应用，从选定向量启动。'),node('p','','当前为功能预览版，具体外设支持范围以交付文档和运行诊断为准。CIMC Studio 为独立开发项目，非赛事官方软件。'),settings]);
+    showInfo('CIMC Studio',document.querySelector('.brand .version').textContent,[node('p','','Windows、Linux 与浏览器共用的嵌入式仿真工作台。'),node('p','','共同烧录 Bootloader 与多个 ARM 应用，从选定向量启动。'),node('p','','外设支持范围请参阅使用说明和运行诊断。CIMC Studio 为独立开发项目，非赛事官方软件。'),settings]);
   });
   $('board-info-button').addEventListener('click',() => {
     const content = [];

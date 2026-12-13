@@ -145,6 +145,11 @@ class Timer:
         deadlines = []
         batchable = self._can_batch_counter() and (self.registers[16] & 1 or self.registers[0] & 2)
         if self.counting() and self.internal_clock() and not batchable:
+            if self.index == 5:
+                periods = self._dac_batch_limit()
+                if periods > 1:
+                    steps = periods * (self.car_active + 1) - self.counter
+                    return steps * (self.psc_active + 1) - self.prescaler_phase
             distances = [self.boundary_distance()]
             for channel in range(self.channels):
                 if self.channel_control(channel) & 3:
@@ -191,6 +196,17 @@ class Timer:
                 self.registers[16] |= 1
                 self.update_count += wraps
             return
+        if self.index == 5 and self.counter + steps > self.car_active:
+            wraps, counter = divmod(self.counter + steps, self.car_active + 1)
+            limit = self._dac_batch_limit()
+            if limit > 1 and wraps <= limit:
+                # Keep the prescaler remainder even after a partial batch
+                # ending just beyond its first overflow.
+                self.counter = counter
+                self.registers[16] |= 1
+                self.update_count += wraps
+                self.bank.sim.dma.advance_dac(wraps)
+                return
         while steps and self.counting():
             distance = self.boundary_distance()
             advance = min(steps, distance)
@@ -216,6 +232,21 @@ class Timer:
                     self._compare(channel, was_down)
             self._refresh_references()
             steps -= advance
+
+    def _dac_batch_limit(self):
+        # TIMER5/TIM6 has no channels and its TRGO cannot feed another
+        # timer or the modeled ADC. Only combine stable periodic updates
+        # with an observed, circular DAC source. Keep the next IRQ exact.
+        if (not getattr(self.bank.sim, '_live_slice', False) or
+                self.registers[4] >> 4 & 7 != 2 or self.registers[0] & 0x7A or
+                self.registers[12] & 0x100 or
+                (self.registers[12] & 1 and not self.registers[16] & 1) or
+                self.psc_active != self.registers[40] or self.car_active != self.registers[44] or
+                self.counter > self.car_active or self.down or
+                self.bank.trigger_levels[5] or self.bank.events or
+                len(self.bank.clocked_timers) != 1):
+            return 1
+        return self.bank.sim.v2_devices.tim6_dac_batch_limit()
 
     def _can_batch_counter(self):
         # Basic timers have no channel edges. Once their level interrupt flag is
