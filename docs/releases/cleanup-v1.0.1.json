@@ -1,0 +1,111 @@
+{
+  "format": "cimc-remote-installer-cleanup-v1",
+  "repository": "Epiphany-Lucky/cimc-simulator",
+  "currentVersion": "1.0.1",
+  "executed": true,
+  "releaseAssets": [
+    {
+      "tag": "v1.0.0",
+      "name": "CIMC-Studio-1.0.0-html-local.zip",
+      "id": 873968148
+    },
+    {
+      "tag": "v1.0.0",
+      "name": "CIMC-Studio-1.0.0-linux-x64.tar.gz",
+      "id": 873968146
+    },
+    {
+      "tag": "v1.0.0",
+      "name": "CIMC-Studio-1.0.0-Setup-x64.exe",
+      "id": 873968155
+    },
+    {
+      "tag": "v1.0.0",
+      "name": "CIMC-Studio-1.0.0-win-x64.zip",
+      "id": 873968154
+    },
+    {
+      "tag": "v1.0.0",
+      "name": "cimc-studio_1.0.0_amd64.deb",
+      "id": 873968147
+    },
+    {
+      "tag": "v1.0.0",
+      "name": "SHA256SUMS-1.0.0.txt",
+      "id": 873968262
+    }
+  ],
+  "packageVersions": {
+    "cimc-studio-windows": [
+      {
+        "id": 1756570623,
+        "tags": [
+          "1.0.0"
+        ]
+      }
+    ],
+    "cimc-studio-linux": [
+      {
+        "id": 1756570226,
+        "tags": [
+          "1.0.0"
+        ]
+      }
+    ]
+  },
+  "deleted": [
+    {
+      "kind": "releaseAsset",
+      "tag": "v1.0.0",
+      "name": "CIMC-Studio-1.0.0-html-local.zip",
+      "id": 873968148
+    },
+    {
+      "kind": "releaseAsset",
+      "tag": "v1.0.0",
+      "name": "CIMC-Studio-1.0.0-linux-x64.tar.gz",
+      "id": 873968146
+    },
+    {
+      "kind": "releaseAsset",
+      "tag": "v1.0.0",
+      "name": "CIMC-Studio-1.0.0-Setup-x64.exe",
+      "id": 873968155
+    },
+    {
+      "kind": "releaseAsset",
+      "tag": "v1.0.0",
+      "name": "CIMC-Studio-1.0.0-win-x64.zip",
+      "id": 873968154
+    },
+    {
+      "kind": "releaseAsset",
+      "tag": "v1.0.0",
+      "name": "cimc-studio_1.0.0_amd64.deb",
+      "id": 873968147
+    },
+    {
+      "kind": "releaseAsset",
+      "tag": "v1.0.0",
+      "name": "SHA256SUMS-1.0.0.txt",
+      "id": 873968262
+    },
+    {
+      "kind": "packageVersion",
+      "package": "cimc-studio-windows",
+      "id": 1756570623,
+      "tags": [
+        "1.0.0"
+      ]
+    },
+    {
+      "kind": "packageVersion",
+      "package": "cimc-studio-linux",
+      "id": 1756570226,
+      "tags": [
+        "1.0.0"
+      ]
+    }
+  ],
+  "verified": true
+}
