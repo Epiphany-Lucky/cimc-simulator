@@ -75,6 +75,37 @@ class DacBatchTests(unittest.TestCase):
                         self.assertEqual(self.snapshot(scalar), self.snapshot(live))
                     self.assertTrue(grouped.called)
 
+    def test_hal_stop_and_restart_circular_dac(self):
+        for board in ('cimc-v1', 'cimc-v2'):
+            with self.subTest(board=board):
+                s = self.configure(True, board=board, irqs=0)
+                self.advance(s, PERIOD * 57)
+                control, dac = s._read(STREAM), s._read(DAC0)
+                # HAL_TIM_Base_Stop probes CCER twice before clearing CEN.
+                for mask in (0x1111, 0x0444):
+                    self.assertEqual(s._read(TIM6 + 0x20) & mask, 0)
+                    self.assertNotEqual(s.status, 'faulted', s.diagnostics)
+                s._write(TIM6, s._read(TIM6) & ~1)
+                s._write(DAC0, dac & ~DAC_DMA_ENABLE)
+                s._write(DAC0, s._read(DAC0) & ~1)
+                s._write(STREAM, control & ~EN)
+                s._write(DMA0 + 12, 0x3D << 6)
+                s._write(DAC0, s._read(DAC0) & ~DAC_DMA_UNDERRUN)
+                self.assertEqual(s._read(STREAM) & EN, 0)
+                self.assertEqual(s.dma.streams[0][5].flags, 0)
+                self.assertFalse(s.dma.dac_watch)
+                self.advance(s, PERIOD * 137)
+                self.assertEqual(s._read(STREAM + 4), 43)
+                self.assertFalse(s.v2_devices.state()['dac']['enabled'])
+                s._write(STREAM + 4, 100)
+                s._write(STREAM, control)
+                s._write(DAC0, dac)
+                s._write(TIM6, 1)
+                self.advance(s, PERIOD * 105)
+                self.assertEqual(s._read(STREAM + 4), 95)
+                self.assertEqual(s._read(DAC0 + 8), 104)
+                self.assertTrue(s.v2_devices.state()['dac']['enabled'])
+
     def test_half_and_full_interrupt_boundaries(self):
         s = self.configure(True)
         self.advance(s, PERIOD)

@@ -1,2 +1,2 @@
 """Shared version for the emulator service and update checks."""
-VERSION = '1.0.0'
+VERSION = '1.0.1'

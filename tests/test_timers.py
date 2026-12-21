@@ -99,10 +99,26 @@ class TimerTests(unittest.TestCase):
                 self.assertEqual(self.read(index, 0x24), (0x89ABC000 + index) & mask)
         self.assertFalse(self.bank.contains(0x40002400))
 
-    def test_basic_timer_reserved_slave_mode_read_returns_zero(self):
+    def test_basic_timer_hal_start_and_stop_probes_read_zero(self):
         for index in (5, 6):
-            self.enable(index)
-            self.assertEqual(self.read(index, 8), 0)
+            with self.subTest(timer=index):
+                self.start(index)
+                self.assertEqual(self.read(index, 0x08), 0)
+                self.assertEqual(self.read(index, 0x20), 0)
+                self.assertEqual(self.read(index, 0) & 1, 1)
+                self.assertEqual(self.bank.state()[index]['channels'], [])
+
+    def test_basic_timer_reserved_ccer_write_still_faults(self):
+        self.enable(5)
+        self.bank.write(BASES[5] + 0x20, 1)
+        self.assertEqual(self.sim.status, 'faulted')
+        self.assertIn('0x40001020', self.sim.diagnostics[-1]['message'])
+
+    def test_basic_timer_other_reserved_reads_still_fault(self):
+        self.enable(6)
+        self.bank.read(BASES[6] + 0x18)
+        self.assertEqual(self.sim.status, 'faulted')
+        self.assertIn('0x40001418', self.sim.diagnostics[-1]['message'])
 
     def test_clock_gating_and_reset_on_every_timer(self):
         for index in range(14):
