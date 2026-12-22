@@ -16,6 +16,42 @@ def completed(snapshot):
     return b'ALL14 TIMER IRQ OK' in stream and snapshot['leds']==[True,False,True,False,True,True]
 
 
+def check_timer_layout(page, width):
+    # Layout only. Restore the displayed cells in the same JS task, before the next paint.
+    page.locator('.timer-table').evaluate("""table => {
+        const live = table.tBodies[0], body = live.cloneNode(true);
+        // Other large CNT values could mask a width change on TIMER5.
+        for (const row of body.rows) row.cells[3].textContent = '0';
+        const edges = tr => Array.from(tr.cells, cell => {
+            const {left, right} = cell.getBoundingClientRect();
+            if (cell.scrollWidth > cell.clientWidth) throw Error('Clipped timer cell: ' + cell.textContent);
+            return [left, right];
+        });
+        live.replaceWith(body);
+        try {
+            const header = edges(table.rows[0]);
+            if (header.length !== 8) throw Error('Expected eight timer columns');
+            const check = row => {
+                const actual = edges(row);
+                if (JSON.stringify(actual) !== JSON.stringify(header))
+                    throw Error('Timer column shift: ' + JSON.stringify({cnt: row.cells[3].textContent, header, actual}));
+            };
+            for (const n of [999, 1000, 999]) {
+                body.rows[5].cells[3].textContent = n;
+                check(body.rows[5]);
+            }
+            [4294967295, 65535, 4294967295, Number.MAX_SAFE_INTEGER].forEach(
+                (n, i) => body.rows[1].cells[i + 3].textContent = n);
+            check(body.rows[1]);
+        } finally {
+            body.replaceWith(live);
+        }
+    }""")
+    if width == 390:
+        assert page.locator('.timer-table-scroll').evaluate("""el =>
+            el.scrollWidth > el.clientWidth && ['auto', 'scroll'].includes(getComputedStyle(el).overflowX)""")
+
+
 with sync_playwright() as playwright:
     browser=playwright.chromium.launch(channel='msedge' if sys.platform=='win32' else None,headless=True)
     context=browser.new_context(viewport={'width':1024,'height':600},accept_downloads=True)
@@ -60,11 +96,13 @@ with sync_playwright() as playwright:
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1')
         table=page.locator('.timer-table-scroll').bounding_box()
         assert table and table['x']>=0 and table['x']+table['width']<=width+1
+        check_timer_layout(page, width)
         page.evaluate('scrollTo(0,0)')
         page.screenshot(path=str(ROOT/f'artifacts/v06-timers-{width}.png'),full_page=True,animations='disabled')
     assert not errors,errors
     context.close()
     browser.close()
 (ROOT/'artifacts/v06-timer-ui-smoke.json').write_text(json.dumps({'passed':True,'boards':evidence,'javascriptErrors':errors,
-    'readonlyStatePanel':True,'nativeFirmwareLoadAndRun':True,'responsiveViewports':[1024,390]},indent=2),encoding='utf-8')
+    'readonlyStatePanel':True,'nativeFirmwareLoadAndRun':True,'responsiveViewports':[1024,390],
+    'stableTimerColumns':True},indent=2),encoding='utf-8')
 print('PASS: TIMER0..13 real firmware, both boards, read-only timer/channel/SysTick/watchdog state, export and responsive UI')

@@ -4,7 +4,7 @@
 
 CIMC Studio 是面向 CIMC 工业嵌入式训练的本地仿真工作台，支持 **CIMC V1.0 和 V2.0** 两种板卡。即使手边没有开发板，也能导入编译好的 HEX 或 BIN，从按键点灯练到多固件启动和串口通信。工作台执行 ARM Cortex-M4 机器码，LED、OLED 和串口输出由正在运行的固件产生。
 
-[**下载 V1.0.1 正式版**](https://github.com/Epiphany-Lucky/cimc-simulator/releases/tag/v1.0.1) · [快速上手](docs/quick-start.md) · [安装与更新](docs/install.md) · [版本公告](docs/releases/v1.0.1.md) · [测试记录](docs/validation-v1.0.1.md)
+[**下载 V1.0.2 正式版**](https://github.com/Epiphany-Lucky/cimc-simulator/releases/tag/v1.0.2) · [快速上手](docs/quick-start.md) · [安装与更新](docs/install.md) · [版本公告](docs/releases/v1.0.2.md) · [测试记录](docs/validation-v1.0.2.md)
 
 ![V1.0.0 工作台正在运行示例固件，左侧是排针和可编辑跳线，右侧 OLED 显示 PC0 的采样值](docs/screenshots/workbench-v1.png)
 
@@ -14,17 +14,17 @@ CIMC Studio 是面向 CIMC 工业嵌入式训练的本地仿真工作台，支�
 
 Windows 用户首次使用建议选择安装版。五种发行包都带有本地仿真内核，运行自带示例无需安装 Keil、Python 或串口驱动。
 
-| 使用环境 | V1.0.1 下载 | 启动方式 |
+| 使用环境 | V1.0.2 下载 | 启动方式 |
 | --- | --- | --- |
-| Windows 10 / 11 x64 | [安装版 EXE](https://github.com/Epiphany-Lucky/cimc-simulator/releases/download/v1.0.1/CIMC-Studio-1.0.1-Setup-x64.exe) | 安装后从开始菜单打开 CIMC Studio |
-| Windows 免安装 | [便携版 ZIP](https://github.com/Epiphany-Lucky/cimc-simulator/releases/download/v1.0.1/CIMC-Studio-1.0.1-win-x64.zip) | 完整解压，运行 `CIMC-Studio.exe` |
-| Windows 浏览器 | [HTML 本地包](https://github.com/Epiphany-Lucky/cimc-simulator/releases/download/v1.0.1/CIMC-Studio-1.0.1-html-local.zip) | 完整解压，双击 `Open-Web.cmd`，保留启动窗口 |
-| Ubuntu 22.04+ / Debian 12+ amd64 | [安装版 DEB](https://github.com/Epiphany-Lucky/cimc-simulator/releases/download/v1.0.1/cimc-studio_1.0.1_amd64.deb) | 在下载目录执行 `sudo apt install ./cimc-studio_1.0.1_amd64.deb` |
-| Linux x64 免安装 | [便携版 TAR.GZ](https://github.com/Epiphany-Lucky/cimc-simulator/releases/download/v1.0.1/CIMC-Studio-1.0.1-linux-x64.tar.gz) | 在 Linux 下解压，进入目录运行 `./cimc-studio` |
+| Windows 10 / 11 x64 | [安装版 EXE](https://github.com/Epiphany-Lucky/cimc-simulator/releases/download/v1.0.2/CIMC-Studio-1.0.2-Setup-x64.exe) | 安装后从开始菜单打开 CIMC Studio |
+| Windows 免安装 | [便携版 ZIP](https://github.com/Epiphany-Lucky/cimc-simulator/releases/download/v1.0.2/CIMC-Studio-1.0.2-win-x64.zip) | 完整解压，运行 `CIMC-Studio.exe` |
+| Windows 浏览器 | [HTML 本地包](https://github.com/Epiphany-Lucky/cimc-simulator/releases/download/v1.0.2/CIMC-Studio-1.0.2-html-local.zip) | 完整解压，双击 `Open-Web.cmd`，保留启动窗口 |
+| Ubuntu 22.04+ / Debian 12+ amd64 | [安装版 DEB](https://github.com/Epiphany-Lucky/cimc-simulator/releases/download/v1.0.2/cimc-studio_1.0.2_amd64.deb) | 在下载目录执行 `sudo apt install ./cimc-studio_1.0.2_amd64.deb` |
+| Linux x64 免安装 | [便携版 TAR.GZ](https://github.com/Epiphany-Lucky/cimc-simulator/releases/download/v1.0.2/CIMC-Studio-1.0.2-linux-x64.tar.gz) | 在 Linux 下解压，进入目录运行 `./cimc-studio` |
 
 Windows 桌面版使用 WebView2，缺少运行库时会改用系统浏览器。Linux 版在系统默认浏览器中打开。网页和桌面版都由本机内核运行固件，直接打开 `index.html` 无法启动仿真。
 
-使用 0.5 及以上版本时，可在 **设置 → 检查更新** 中下载，软件会核对文件大小和 SHA-256。先保存工程并导出需要保留的卡镜像，再安装更新。发行包未进行商业代码签名，手动下载时请核对 [SHA-256 校验清单](https://github.com/Epiphany-Lucky/cimc-simulator/releases/download/v1.0.1/SHA256SUMS-1.0.1.txt)。
+使用 0.5 及以上版本时，可在 **设置 → 检查更新** 中下载，软件会核对文件大小和 SHA-256。先保存工程并导出需要保留的卡镜像，再安装更新。发行包未进行商业代码签名，手动下载时请核对 [SHA-256 校验清单](https://github.com/Epiphany-Lucky/cimc-simulator/releases/download/v1.0.2/SHA256SUMS-1.0.2.txt)。
 
 ## 第一个实验，按下按键让灯亮起来
 
@@ -125,7 +125,7 @@ powershell -File scripts/start-web.ps1
 node --test tests/serial_protocols.test.cjs
 ```
 
-Windows 打包还需要 Visual Studio C++ 构建工具。运行 `scripts/build.ps1` 后用 `scripts/build-windows-installer.ps1` 生成安装器。Ubuntu 22.04 amd64 使用 Python 3.13 安装 `engine/requirements.txt` 和 `requirements-dev.txt` 后运行 `bash scripts/build-linux.sh 1.0.1`。详细操作见 [安装说明](docs/install.md) 和 [构建工作流](.github/workflows/ci.yml)。
+Windows 打包还需要 Visual Studio C++ 构建工具。运行 `scripts/build.ps1` 后用 `scripts/build-windows-installer.ps1` 生成安装器。Ubuntu 22.04 amd64 使用 Python 3.13 安装 `engine/requirements.txt` 和 `requirements-dev.txt` 后运行 `bash scripts/build-linux.sh 1.0.2`。详细操作见 [安装说明](docs/install.md) 和 [构建工作流](.github/workflows/ci.yml)。
 
 公开下载请使用 GitHub Releases。仓库关联的 Windows 和 Linux [GitHub Packages](docs/install.md#github-packages) 需要读取权限。新版通过安装、升级和文件校验后会清理被替代的旧安装包，保留源码标签、公告和验收记录。
 

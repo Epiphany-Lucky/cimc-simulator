@@ -233,7 +233,13 @@ body.firmware-set-open{overflow:hidden}
 .timer-toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 20px;flex-wrap:wrap}
 .timer-toolbar p{font-size:12px;color:var(--muted);margin:0;overflow-wrap:anywhere}
 .timer-table-scroll{overflow-x:auto;margin:0 20px;border:1px solid #e7eaf0;border-radius:10px}
-.timer-table{width:100%;border-collapse:collapse;white-space:nowrap;text-align:left;font-size:12px;font-variant-numeric:tabular-nums}
+.timer-table{width:100%;min-width:70em;table-layout:fixed;border-collapse:collapse;white-space:nowrap;text-align:left;font-size:12px;font-variant-numeric:tabular-nums}
+/* Reserve space for 32-bit CNT/CAR and a long update count, independent of live samples. */
+.timer-table thead th:nth-child(4),.timer-table thead th:nth-child(6){width:13%}
+.timer-table thead th:nth-child(5){width:10%}
+.timer-table thead th:nth-child(7){width:19%}
+.timer-table thead th:nth-child(8){width:11%}
+.timer-table tbody td:nth-child(n+4){font-family:var(--mono)}
 .timer-table th,.timer-table td{padding:10px 12px;border-bottom:1px solid #edf0f5}
 .timer-table thead{background:#f7f9fc;color:#626b7a}
 .timer-table tbody th{font-family:var(--mono);font-weight:500}
