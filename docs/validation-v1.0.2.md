@@ -11,3 +11,15 @@ V1.0.1 的表格按当前文本自动计算列宽。TIMER5 的 CNT 在三位和�
 - 双板运行内置 ARM 定时器验证固件，检查 TIMER0 至 TIMER13 的更新、中断、LED、串口及状态导出。测试入口为 [timer_ui_smoke.py](../tests/timer_ui_smoke.py)。
 
 本次只调整工作台显示。以上为软件仿真和界面验证，不涉及实板测量。
+
+## 正式版安装与复测
+
+- [构建及验收记录](https://github.com/Epiphany-Lucky/cimc-simulator/actions/runs/51014280043)与标签 `v1.0.2` 均对应提交 `250ec44334a86098bd77c784b4c4d617876b54f4`。Windows 通过 280 项 Python 测试，跳过 10 项 Linux 专用测试。Ubuntu 通过全部 290 项。两个平台均通过 12 项串口协议测试。
+- Windows 原生桌面通过隔离安装和启动检查。便携版、HTML 本地包和 Ubuntu 安装版均通过双板定时器界面回归。Debian 12 的安装、固件运行、启动与卸载检查通过。另在 Ubuntu WSL 中核对本次发布的 DEB 与便携包，两者的引擎和前端文件一致。
+- [发行草稿](https://github.com/Epiphany-Lucky/cimc-simulator/actions/runs/51021738109)中的五个软件包与这次构建的 SHA-256 一致。[正式版](https://github.com/Epiphany-Lucky/cimc-simulator/releases/tag/v1.0.2)已设为 Latest。[Windows 与 Linux Packages](https://github.com/Epiphany-Lucky/cimc-simulator/actions/runs/51022331425)已发布，重新拉取并核对文件摘要通过。
+- 本机 1.0.1 首次匿名检查更新时遇到 GitHub 请求限额。升级时沿用原安装目录的 1.0.1 源码和界面，仅使用已认证的 GitHub CLI 读取版本列表。经软件内按钮下载，校验安装器摘要后安装并重启，确认版本为 1.0.2。安装后的样式文件与已验证的发行包一致。再次运行双板固件，实时采集 V1、V2 各 50 次刷新，八列最大偏移均为 0 CSS 像素。
+- 请求额度恢复后，使用未经修改的 1.0.1 便携版匿名检查更新。客户端正确提示 1.0.2 可用，四个下载入口的 SHA-256 均与发行清单一致。
+
+## 旧安装文件
+
+[远端清理记录](releases/cleanup-v1.0.2.json)确认已移除 1.0.1 的五个安装分发文件、校验清单及两个旧 Packages 版本。项目内预览并核对路径后，清理了 9 个旧安装或分发文件和 2 个空缓存目录。旧标签、公告、工程与验收记录均保留。
